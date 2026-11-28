@@ -8,13 +8,7 @@ public sealed partial class IrradianceWorkspace
     private const string NoMaskHelp = "Click Update results to use an AI mask, or select or import another mask for this photo.";
     private bool removingMask;
     private readonly Button removeMask = new() { Content = "Remove mask", Margin = new(0, 4, 0, 4) };
-    private readonly Border noMaskStamp = new()
-    {
-        Visibility = Visibility.Collapsed, HorizontalAlignment = HorizontalAlignment.Center,
-        VerticalAlignment = VerticalAlignment.Center, BorderThickness = new(2), CornerRadius = new(3),
-        BorderBrush = StudioTheme.Muted, Padding = new(12, 5, 12, 5), Focusable = true,
-        Child = new TextBlock { Text = "NO MASK", Foreground = StudioTheme.Muted, FontSize = 20, FontWeight = FontWeights.SemiBold }
-    };
+    private readonly CalibrationStamp noMaskStamp = new() { IsHitTestVisible = true, Focusable = true };
 
     internal async Task RemoveSelectedMask()
     {
@@ -28,6 +22,7 @@ public sealed partial class IrradianceWorkspace
             await services.RemoveMaskAsync(selection, photo.Content);
             settings.SelectedMaskId = null;
             settings.NoMaskSelected = true;
+            settings.MaskUpdatePending = true;
             settings.LastMaskByPhoto = new(settings.LastMaskByPhoto);
             settings.LastMaskByPhoto.Remove(photo.Content);
             ClearPreviousPhotoResults();

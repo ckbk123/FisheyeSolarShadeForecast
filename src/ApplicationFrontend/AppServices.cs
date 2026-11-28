@@ -159,7 +159,7 @@ public sealed class AppServices : IIrradianceService
     {
         lock (inputGate)
         {
-            if (settings.NoMaskSelected || activeRun != null || evaluationGate.CurrentCount == 0 || WeatherSourceSelection.Problem(settings) != null) return null;
+            if (settings.NoMaskSelected || settings.MaskUpdatePending || activeRun != null || evaluationGate.CurrentCount == 0 || WeatherSourceSelection.Problem(settings) != null) return null;
             var restored = AcceptedResultVault.Restore(Storage, settings);
             if (restored == null) return null;
             var result = restored.Value.Evaluation;
@@ -225,7 +225,7 @@ public sealed class AppServices : IIrradianceService
     public Task<Evaluation> Evaluate(UserSettings s, bool refresh, Action<string> progress,
         Action<MaskAsset>? onMask, CancellationToken ct, Action<SunPathOverlayResult?>? onSunPath = null, Action<CardinalDirectionOverlayResult?>? onCardinals = null)
     {
-        var snapshot = s with { NoMaskSelected = false };
+        var snapshot = s with { NoMaskSelected = false, MaskUpdatePending = false };
         var elapsed = Stopwatch.StartNew();
         return Task.Run(async () =>
         {
@@ -689,7 +689,7 @@ public sealed class AppServices : IIrradianceService
                 string photo = PortablePaths.Resolve(selection.SkyImage);
                 using var source = File.OpenRead(photo);
                 VerifyMaskPhoto(source, photoSha256);
-                var empty = selection with { SelectedMaskId = null, NoMaskSelected = true };
+                var empty = selection with { SelectedMaskId = null, NoMaskSelected = true, MaskUpdatePending = true };
                 empty.LastMaskByPhoto = new(selection.LastMaskByPhoto);
                 empty.LastMaskByPhoto.Remove(photoSha256);
                 var inputs = InputDependencies.Capture(empty);
@@ -817,6 +817,14 @@ public sealed class AppServices : IIrradianceService
         finally { NativeGate.Release(); }
     }
 
+    internal static string? CachedAiMaskFolder(UserSettings settings, string photoSha256)
+    {
+        string key = AiMaskKey(settings, photoSha256);
+        string folder = AppData.PathFor(Path.Combine("mask-stages", key));
+        return File.Exists(Path.Combine(folder, "sky-mask.png")) && File.Exists(Path.Combine(folder, "mask-details.json"))
+            ? folder : null;
+    }
+
     public static MaskAsset? LoadCachedAiMask(UserSettings settings)
     {
         if (string.IsNullOrEmpty(settings.SkyImage)) return null;
@@ -824,9 +832,7 @@ public sealed class AppServices : IIrradianceService
         if (!File.Exists(photo)) return null;
         using var source = File.OpenRead(photo);
         string photoSha256 = Convert.ToHexString(SHA256.HashData(source));
-        string key = AiMaskKey(settings, photoSha256);
-        string cache = AppData.PathFor(Path.Combine("mask-stages", key));
-        if (!File.Exists(Path.Combine(cache, "sky-mask.png")) || !File.Exists(Path.Combine(cache, "mask-details.json"))) return null;
+        if (CachedAiMaskFolder(settings, photoSha256) is not { } cache) return null;
         var result = SkyMaskExporter.Load(cache);
         using var photoPixels = Cv2.ImRead(photo, ImreadModes.Color);
         using var maskPixels = Cv2.ImDecode(result.Png, ImreadModes.Grayscale);

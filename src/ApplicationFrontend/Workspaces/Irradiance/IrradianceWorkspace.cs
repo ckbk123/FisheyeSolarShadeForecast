@@ -102,7 +102,7 @@ public sealed partial class IrradianceWorkspace : UserControl, IDisposable
     private CancellationTokenSource? maskPreparation;
     private readonly Button importMask = new() { Content = "Import mask…", Margin = new(0, 4, 6, 4), Padding = new(10, 6, 10, 6) };
     private readonly ComboBox maskChoice = new() { MinWidth = 120, HorizontalAlignment = HorizontalAlignment.Stretch };
-    private sealed record MaskChoice(string? Id, string Title, bool Imported = false) { public override string ToString() => Title; }
+    private sealed record MaskChoice(string? Id, string Title, bool Imported = false, bool GenerateOnUpdate = false) { public override string ToString() => Title; }
     private readonly IrradianceChart chart = new();
     private readonly Button export = new() { Content = "Export data", IsEnabled = false };
     private ComboBox provider = null!, model = null!, resolution = null!, images = null!, zone = null!, window = null!;
@@ -510,18 +510,23 @@ public sealed partial class IrradianceWorkspace : UserControl, IDisposable
     private void RefreshMaskChoices()
     {
         if (maskChoice == null) return;
-        var choices = new List<MaskChoice> { new(null, "AI mask · current model") };
+        var choices = new List<MaskChoice>();
         try
         {
             if (!string.IsNullOrEmpty(settings.SkyImage) && File.Exists(PortablePaths.Resolve(settings.SkyImage)))
             {
                 string hash = ManualMaskStore.PhotoHash(settings.SkyImage);
+                if (AppServices.CachedAiMaskFolder(settings, hash) != null)
+                    choices.Add(new(null, "AI mask · current model"));
                 choices.AddRange(ManualMaskStore.List(hash).Select(v => new MaskChoice(v.Id,
                     $"{v.Label} · {v.CreatedUtc.ToLocalTime():g} · {(v.IsImported ? v.Source + " · no AI" : v.BaseMask.Model)}" +
                     (ManualMaskStore.IsCompatible(v, settings) ? "" : " · use original AI settings"), v.IsImported)));
             }
         }
         catch (Exception ex) { detail.Text = "Could not list saved masks: " + ex.Message; }
+        // An empty picker lists only masks that actually exist. Other selections can still switch to AI.
+        if (!settings.NoMaskSelected && choices.All(c => c.Id != null))
+            choices.Insert(0, new(null, "Generate AI on update", GenerateOnUpdate: true));
         if (settings.SelectedMaskId != null && choices.All(c => c.Id != settings.SelectedMaskId))
             choices.Add(new(settings.SelectedMaskId, "Selected edited mask is missing or invalid"));
         bool previous = loading; loading = true;
@@ -548,7 +553,9 @@ public sealed partial class IrradianceWorkspace : UserControl, IDisposable
                 if (!ManualMaskStore.IsCompatible(selected, settings))
                     throw new InvalidOperationException("Use this mask's original AI model, resolution and disk setting before selecting it.");
             }
-            settings.NoMaskSelected = false; settings.SelectedMaskId = choice.Id;
+            bool wasEmpty = settings.NoMaskSelected;
+            settings.NoMaskSelected = choice.GenerateOnUpdate; settings.SelectedMaskId = choice.Id;
+            settings.MaskUpdatePending = true;
             if (!string.IsNullOrEmpty(settings.SkyImage) && File.Exists(PortablePaths.Resolve(settings.SkyImage)))
             {
                 string hash = ManualMaskStore.PhotoHash(settings.SkyImage);
@@ -556,7 +563,9 @@ public sealed partial class IrradianceWorkspace : UserControl, IDisposable
                 if (choice.Id == null) settings.LastMaskByPhoto.Remove(hash);
                 else settings.LastMaskByPhoto[hash] = choice.Id;
             }
-            SetMaskOptions(choice.Imported); Changed(); ShowSelectedMaskPreview();
+            if (wasEmpty || choice.GenerateOnUpdate) RefreshMaskChoices();
+            else SetMaskOptions(choice.Imported);
+            Changed(); ShowSelectedMaskPreview();
         }
         catch (Exception ex) { RefreshMaskChoices(); ShowError(ex); }
     }
@@ -636,6 +645,7 @@ public sealed partial class IrradianceWorkspace : UserControl, IDisposable
                     var variant = ManualMaskStore.Save(path, source.Result, source.AiAncestorSha256, openingVariantId, label, png,
                         source.Variant == null ? source.Png : null, expectedPhotoSha256: source.PhotoSha256);
                     settings.SelectedMaskId = variant.Id;
+                    settings.MaskUpdatePending = true;
                     settings.LastMaskByPhoto = new(settings.LastMaskByPhoto) { [photoHash] = variant.Id };
                     Changed(); RefreshMaskChoices(); ShowSelectedMaskPreview();
                     return true;
@@ -951,6 +961,11 @@ public sealed partial class IrradianceWorkspace : UserControl, IDisposable
             if (current != revision || closing) return;
             if (result.Mask != null) AcceptGeneratedSelection();
             PresentResult(result, restored: false);
+            if (settings.MaskUpdatePending && updateState == UpdateState.UpToDate)
+            {
+                settings.MaskUpdatePending = false;
+                SaveInputs();
+            }
         }
         catch (OperationCanceledException) { if (current == revision && !closing) SetUpdateState(UpdateState.Stopped, "Update stopped. Click Update results to retry."); }
         catch (Exception ex) { if (current == revision) ShowError(ex); }
@@ -996,7 +1011,7 @@ public sealed partial class IrradianceWorkspace : UserControl, IDisposable
     }
     private void ShowMaskPending()
     {
-        noMaskStamp.Visibility = settings.NoMaskSelected ? Visibility.Visible : Visibility.Collapsed;
+        noMaskStamp.SetMessage(settings.NoMaskSelected ? "NO MASK" : null, NoMaskHelp);
         maskInfo.Text = settings.NoMaskSelected ? "No mask selected" : "Mask pending";
         StudioTheme.Help(maskInfo, settings.NoMaskSelected ? NoMaskHelp : "Choose Generate mask to inspect the mask, or Update results to calculate irradiance.");
     }
@@ -1049,6 +1064,8 @@ public sealed partial class IrradianceWorkspace : UserControl, IDisposable
     }
     public void ShowMask(MaskAsset asset)
     {
+        if (asset.Variant == null && maskChoice.SelectedItem is MaskChoice { GenerateOnUpdate: true })
+            RefreshMaskChoices();
         if (displayedPhoto != null && displayedPhotoSha256 == asset.PhotoSha256)
             asset = asset with { OriginalPreview = displayedPhoto };
         if (!ReferenceEquals(displayedPhoto, asset.OriginalPreview))
@@ -1065,7 +1082,7 @@ public sealed partial class IrradianceWorkspace : UserControl, IDisposable
             displayedMaskPng = asset.Png;
             if (sunPathIsCurrent && completed?.SunPath != null) ShowSunPath(completed.SunPath);
         }
-        noMaskStamp.Visibility = Visibility.Collapsed;
+        noMaskStamp.SetMessage(null);
         maskInfo.Text = "Mask ready";
         StudioTheme.Help(maskInfo, asset.Description);
         displayedAsset = asset; orientedPhotoWidth = asset.Result.Width; orientedPhotoHeight = asset.Result.Height;
@@ -1342,6 +1359,7 @@ public sealed partial class IrradianceWorkspace : UserControl, IDisposable
     private void SelectImportedMask(MaskVariant variant)
     {
         settings.NoMaskSelected = false; settings.SelectedMaskId = variant.Id;
+        settings.MaskUpdatePending = true;
         settings.LastMaskByPhoto = new(settings.LastMaskByPhoto) { [variant.PhotoSha256] = variant.Id };
         Changed(); RefreshMaskChoices(); ShowSelectedMaskPreview();
     }
