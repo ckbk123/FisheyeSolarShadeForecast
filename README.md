@@ -2,6 +2,8 @@
 
 Windows desktop application and C# scientific libraries for estimating solar irradiance and fisheye-image shading. The authoritative repository is [ckbk123/FisheyeSolarShadeForecast](https://github.com/ckbk123/FisheyeSolarShadeForecast).
 
+Project agents should follow the [contribution and delivery guide](AGENTS.md).
+
 ## Current application — 28 November 2026
 
 **Preview 0.3.17** adds **Remove mask** and **Import mask** under the preview. Removing the selected mask shows **NO MASK**. Choose another saved mask or click **Update results** to use AI. Imported images match the oriented sky photo’s dimensions and keep their full frame.
@@ -53,7 +55,7 @@ See [baseline scope and versioning workflow](docs/BASELINE.md) for the original 
 
 The **PV–battery backend and PV Autonomy workspace** are in `src/PvBatterySimulation` and `src/ApplicationFrontend/Workspaces/PvAutonomy`. They consume the accepted shaded panel irradiance and system/load settings to return hourly battery SoC, unmet load and curtailment. The workspace is explicitly evaluated after Solar Irradiance is current; its result and export remain separate from the irradiance snapshot. See [model, API and validation](src/PvBatterySimulation/README.md) and [application usage](src/ApplicationFrontend/RUNNING.md).
 
-The local Preview 0.3.13 application is in **`Deliverable/APPLICATION.exe`**, with a matching clean **`Deliverable.zip`** for sharing. These generated outputs are not Git-tracked releases. Keep the executable alongside its Example, Data and Debug Data folders; all four segmentation models and the runtime are bundled. Start with **Load example** or select your own inputs, then click **Update results**. See [application usage, imports, validation and packaging](src/ApplicationFrontend/RUNNING.md). Source and integration tests are under `src/ApplicationFrontend` and the library project folders.
+The installed Windows application is in **`Deliverable/APPLICATION.exe`**, with a matching clean **`Deliverable.zip`** for sharing. These generated outputs are not Git-tracked releases. Keep the executable alongside its Example, Data and Debug Data folders; all four segmentation models and the runtime are bundled. Start with **Load example** or select your own inputs, then click **Update results**. See [application usage, imports, validation and packaging](src/ApplicationFrontend/RUNNING.md). Source and integration tests are under `src/ApplicationFrontend` and the library project folders.
 
 The solar-position and fisheye shading library is in **`src/SolarPositionAndShading`**. It exports timestamp/zenith/azimuth XLSX data, computes direct and constant-isotropic diffuse shading from the existing mask/calibration contracts, and writes a separate shading workbook. See [API, defaults and integration](src/SolarPositionAndShading/README.md), [validation and performance](src/SolarPositionAndShading/VALIDATION.md), and [the 0.25° solar-radius overlay](src/SolarPositionAndShading/Validator/results/noon-20260531-radius-0.25-detail.png).
 
