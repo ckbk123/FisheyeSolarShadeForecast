@@ -138,13 +138,23 @@ public sealed class ImportedMaskTests
             var data = ManualMaskStore.Load(fixture.Settings.SkyImage, selected.Id);
             var child = ManualMaskStore.Save(fixture.Settings.SkyImage, selected.BaseMask, "",
                 selected.Id, "Second", data.Png);
+            window.Irradiance.SelectSkyPhotoForTest(fixture.Settings.SkyImage);
+            window.Irradiance.SelectMaskForTest(child.Id);
+            window.Calculate(); await Until(() => window.Completed != null && !window.UpdatingForTest);
+            Assert.Equal(child.Id, window.Completed!.Mask!.Variant!.Id);
+            window.Irradiance.SelectMaskForTest(selected.Id);
             window.Calculate(); await Until(() => window.Completed != null && !window.UpdatingForTest);
             var previous = window.Completed!;
             Assert.True(AcceptedResultVault.Exists(previous.Settings));
             string archive = Path.Combine(AppData.Root, "AcceptedResults", AcceptedResultVault.Key(previous.Settings), "vault.json");
             Assert.True(File.Exists(archive));
             await window.InputsSettled;
-            await window.Irradiance.RemoveSelectedMask(); await window.InputsSettled;
+            // Windows sync folders can mark a writable archive directory read-only.
+            string archiveDirectory = Path.GetDirectoryName(archive)!;
+            var attributes = File.GetAttributes(archiveDirectory);
+            File.SetAttributes(archiveDirectory, attributes | FileAttributes.ReadOnly);
+            try { await window.Irradiance.RemoveSelectedMask(); await window.InputsSettled; }
+            finally { if (Directory.Exists(archiveDirectory)) File.SetAttributes(archiveDirectory, attributes); }
             Assert.True(window.IrradianceController.Settings.NoMaskSelected);
             Assert.Null(window.Completed); Assert.False(window.ExportEnabledForTest);
             Assert.False(File.Exists(Path.Combine(fixture.Debug, "02-sky-mask", "sky-mask.png")));
@@ -159,6 +169,14 @@ public sealed class ImportedMaskTests
             Assert.Null(window.Completed);
             window.Irradiance.SelectMaskForTest(child.Id); await window.InputsSettled;
             Assert.False(window.IrradianceController.Settings.NoMaskSelected);
+            Assert.Equal(UpdateState.UpdateRequired, window.UpdateStateForTest);
+            Assert.False(window.ExportEnabledForTest);
+            window.Close(); await window.InputsSettled;
+            window = new MainWindow(applicationServices: new AppServices(fixture.Debug), loadExampleOnFirstRun: false);
+            await window.RecheckSourcesAsync();
+            Assert.Null(window.Completed);
+            Assert.Equal(child.Id, window.IrradianceController.Settings.SelectedMaskId);
+            Assert.Equal(UpdateState.UpdateRequired, window.UpdateStateForTest);
             window.Calculate(); await Until(() => window.Completed != null && !window.UpdatingForTest);
             Assert.Equal(child.Id, window.Completed!.Mask!.Variant!.Id);
             window.Irradiance.SelectMaskForTest(null); await window.InputsSettled;
@@ -166,6 +184,29 @@ public sealed class ImportedMaskTests
             Assert.Null(AppServices.LoadCachedAiMask(fixture.Settings));
             Assert.True(window.IrradianceController.Settings.NoMaskSelected);
             Assert.Equal(data.Png, ManualMaskStore.Load(fixture.Settings.SkyImage, child.Id).Png);
+        }
+        finally { window.Close(); await window.InputsSettled; }
+    });
+
+    [Fact]
+    public void UpdatingAnEmptySelectionReusesTheOriginalAiMaskWhenOnlyAnEditWasRemoved() => Sta(async () =>
+    {
+        using var fixture = new Fixture();
+        var window = new MainWindow(applicationServices: new AppServices(fixture.Debug), loadExampleOnFirstRun: false);
+        try
+        {
+            var original = AppServices.LoadCachedAiMask(fixture.Settings)!;
+            var edited = window.Irradiance.ImportMaskForTest(WriteMask(fixture, "obstructed"), "Obstructed");
+            await window.InputsSettled;
+            await window.Irradiance.RemoveSelectedMask(); await window.InputsSettled;
+            Assert.True(window.IrradianceController.Settings.NoMaskSelected);
+            Assert.Equal(UpdateState.UpdateRequired, window.UpdateStateForTest);
+            Assert.Empty(ManualMaskStore.List(edited.PhotoSha256));
+            window.Calculate(); await Until(() => window.Completed != null && !window.UpdatingForTest);
+            Assert.Null(window.Completed!.Mask!.Variant);
+            Assert.Equal(original.Png, window.Completed.Mask.Png);
+            Assert.False(window.IrradianceController.Settings.NoMaskSelected);
+            Assert.Equal(UpdateState.UpToDate, window.UpdateStateForTest);
         }
         finally { window.Close(); await window.InputsSettled; }
     });

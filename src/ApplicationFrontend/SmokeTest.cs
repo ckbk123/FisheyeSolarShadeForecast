@@ -74,12 +74,17 @@ public static class SmokeTest
                     }
                     finally { dialog.Close(); }
                     await window.InputsSettled;
-                    await window.Irradiance.RemoveSelectedMask();
+                    var remove = Find<Button>(window, b => System.Windows.Automation.AutomationProperties.GetAutomationId(b) == "RemoveSelectedMask");
+                    if (!remove.IsEnabled) throw new InvalidOperationException("The generated mask must be removable.");
+                    remove.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    await Until(() => window.IrradianceController.Settings.NoMaskSelected, 15);
                     await window.InputsSettled;
-                    if (setupMask.HasImage || !window.IrradianceController.Settings.NoMaskSelected ||
+                    var picker = Find<ComboBox>(window, c => System.Windows.Automation.AutomationProperties.GetName(c) == "Mask for calculation");
+                    if (setupMask.HasImage || picker.SelectedIndex != -1 || picker.Items.Count != 0 ||
+                        window.UpdateStateForTest != UpdateState.UpdateRequired ||
                         AppServices.LoadCachedAiMask(window.IrradianceController.Settings) != null)
-                        throw new InvalidOperationException("Removing the AI mask must clear its preview and cache.");
-                    var stamp = Find<Border>(window, element => System.Windows.Automation.AutomationProperties.GetAutomationId(element) == "NoMaskStamp");
+                        throw new InvalidOperationException("Removing the only mask must empty the picker and preview and wait for Update results.");
+                    var stamp = Find<CalibrationStamp>(window, element => System.Windows.Automation.AutomationProperties.GetAutomationId(element) == "NoMaskStamp");
                     if (!stamp.IsVisible || stamp.ToolTip is not string help || !help.Contains("Update results") ||
                         window.Irradiance.FieldOfViewTextForTest.Contains("Open Refine edge"))
                         throw new InvalidOperationException("An empty mask preview must explain how to recover.");
@@ -513,12 +518,18 @@ public static class SmokeTest
             c.Items[0]?.ToString()?.StartsWith("AI mask", StringComparison.Ordinal) == true);
         maskPicker.SelectedIndex = 0;
         await window.InputsSettled;
+        if (window.UpdateStateForTest != UpdateState.UpdateRequired || window.ExportEnabledForTest)
+            throw new InvalidOperationException("Selecting the original AI mask must wait for Update results.");
+        window.Calculate(); await Until(() => window.UpdateStateForTest == UpdateState.UpToDate, 90);
         if (window.Irradiance.Controller.Settings.SelectedMaskId != null || !window.ExportEnabledForTest ||
             window.Completed?.Mask?.Variant != null)
             throw new InvalidOperationException("Choosing the AI mask did not restore its accepted result.");
         Capture(window, Path.Combine(output, "mask-editor-ai-return.png"));
         maskPicker.SelectedIndex = 1;
         await window.InputsSettled;
+        if (window.UpdateStateForTest != UpdateState.UpdateRequired || window.ExportEnabledForTest)
+            throw new InvalidOperationException("Selecting a saved edit must wait for Update results.");
+        window.Calculate(); await Until(() => window.UpdateStateForTest == UpdateState.UpToDate, 90);
         if (window.Irradiance.Controller.Settings.SelectedMaskId != id || !window.ExportEnabledForTest ||
             window.Completed?.Mask?.Variant?.Id != id)
             throw new InvalidOperationException("Returning to the edited mask did not restore its accepted result.");
@@ -542,7 +553,7 @@ public static class SmokeTest
             throw new InvalidOperationException("Cancel changed the selected mask or calculation.");
         AppData.Write(Path.Combine(output, "mask-editor-result.json"), new { Passed = true, Modal = true,
             OpacityAdjusted = true, ZoomAdjusted = true, BrushAdjusted = true, VariantId = id,
-            SelectedInCalculation = true, ExportIdentifiesEdit = true, DropdownRestoredAiAndEdit = true,
+            SelectedInCalculation = true, ExportIdentifiesEdit = true, UpdatedWithAiAndEdit = true,
             CancelPreservedStudy = true, OutsideDiskEditExported = true });
     }
 

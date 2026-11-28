@@ -1,4 +1,4 @@
-SOLARSHADE - COLLEAGUE EVALUATION PREVIEW 0.3.17
+SOLARSHADE - COLLEAGUE EVALUATION PREVIEW 0.3.18
 
 Windows x64. Extract this entire ZIP to a writable local folder, then open
 APPLICATION.exe. Keep Example, Data and Debug Data beside the application.
@@ -40,8 +40,9 @@ runs offline using Microsoft Edge WebView2. A standalone browser can also displa
    failed. Open Review checkerboard photos for the cause. PROFILE UNUSABLE
    means the selected profile could not be applied to this sky photo.
    Select the mask for calculation below the preview and update results.
-   Remove mask clears the selection and its saved calculation results. When
-   NO MASK appears, choose another mask or click Update results to use AI.
+   Remove mask deletes the selected version and displays a red NO MASK stamp.
+   Select another mask to preview it, then click Update results to calculate.
+   Updating an empty selection uses the original AI mask or regenerates it.
 3. Once a complete shaded irradiance result is ready, open PV Autonomy.
 4. Enter 24 hourly load values in Wh, panel area and efficiencies, battery
    capacity in Wh and initial charge. Click Evaluate system.
@@ -56,8 +57,8 @@ The 24 load values repeat by local hour throughout the entire study. The battery
 is not reset at midnight. No unmet load in historical data does not guarantee
 supply during future weather. See Help for the model assumptions.
 
-For the active photo, SolarShade can restore a previously calculated mask and
-study configuration. Selecting a different photo starts a new working study.
+Selecting a mask updates the preview. Click Update results to calculate.
+Selecting a different photo starts a new working study.
 Full scientific diagnostics are retained.
 A full-year update still takes longer than a month; Stop cancels acceptance of
 pending results even if an active native operation must finish in the background.

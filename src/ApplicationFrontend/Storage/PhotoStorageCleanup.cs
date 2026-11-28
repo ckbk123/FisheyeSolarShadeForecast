@@ -35,6 +35,11 @@ internal sealed class PhotoStorageCleanup(SourceIdentity photo, IEnumerable<stri
     public static void RemoveIfEmpty(string directory)
     {
         DebugDataStore.SafePath(directory);
-        if (Directory.Exists(directory) && !Directory.EnumerateFileSystemEntries(directory).Any()) Directory.Delete(directory);
+        if (!Directory.Exists(directory) || Directory.EnumerateFileSystemEntries(directory).Any()) return;
+        // Windows can mark the directory read-only even when its contents were writable.
+        var attributes = File.GetAttributes(directory);
+        if ((attributes & FileAttributes.ReadOnly) != 0)
+            File.SetAttributes(directory, attributes & ~FileAttributes.ReadOnly);
+        Directory.Delete(directory);
     }
 }
