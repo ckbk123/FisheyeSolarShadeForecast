@@ -1,4 +1,4 @@
-SOLARSHADE - COLLEAGUE EVALUATION PREVIEW 0.3.18
+SOLARSHADE - COLLEAGUE EVALUATION PREVIEW 0.3.19
 
 Windows x64. Extract this entire ZIP to a writable local folder, then open
 APPLICATION.exe. Keep Example, Data and Debug Data beside the application.
@@ -14,7 +14,8 @@ runs offline using Microsoft Edge WebView2. A standalone browser can also displa
 
 1. Load the example, or open Images & calibration to prepare your own sky photo.
    Calibrate with checkerboards or load camera-profile.json from the same camera,
-   lens and oriented image geometry. Choose a sky photo, then Generate mask.
+   lens and oriented image geometry. Choose the sky photo, segmentation model
+   and mask quality, then click Generate mask directly below those settings.
    Solar Irradiance shows the same mask. Set the panel and phone angles there.
    Set each top heading clockwise from true north as if the device lay flat.
    The phone top is its lens end. Raise the marked top edge to set the tilt.
