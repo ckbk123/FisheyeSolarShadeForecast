@@ -96,7 +96,7 @@ public sealed partial class IrradianceWorkspace : UserControl, IDisposable
     private MaskAsset? displayedAsset;
     private readonly Button editMask = new() { Content = "Edit mask", IsEnabled = false, HorizontalAlignment = HorizontalAlignment.Right,
         VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(6) };
-    private readonly Button savedStudies = new() { Content = "Saved studies" };
+    private readonly Button clearStudies = new() { Content = "Clear studies" };
     private readonly Button choosePhoto = new() { Content = "Choose sky photo…", Margin = new(0, 4, 6, 4), Padding = new(10, 6, 10, 6) };
     private readonly Button generateMask = new() { Content = "Generate mask" };
     private CancellationTokenSource? maskPreparation;
@@ -126,7 +126,9 @@ public sealed partial class IrradianceWorkspace : UserControl, IDisposable
         Actions = actions;
         actions.Children.Add(Button("Load example", async () => await LoadExample()));
         actions.Children.Add(Button("Help", ShowHelp));
-        savedStudies.Click += (_, _) => ShowSavedStudies(); actions.Children.Add(savedStudies);
+        StudioTheme.Help(clearStudies, "Free up disk space by deleting saved study results. SolarShade asks you to confirm first.");
+        clearStudies.Click += (_, _) => ClearSavedStudies();
+        actions.Children.Add(clearStudies);
         export.Click += async (_, _) =>
         {
             await RecheckSourcesAsync();
@@ -898,7 +900,7 @@ public sealed partial class IrradianceWorkspace : UserControl, IDisposable
         generateMask.IsEnabled = importMask.IsEnabled && maskPreparation == null;
         removeMask.IsEnabled = generateMask.IsEnabled && !settings.NoMaskSelected && !controller.DependentBusy &&
             !controller.Verifying && (displayedAsset != null || settings.SelectedMaskId != null);
-        savedStudies.IsEnabled = !updating && !calibrating && !exporting && !controller.DependentBusy && !controller.Verifying;
+        clearStudies.IsEnabled = !updating && !calibrating && !exporting && !controller.DependentBusy && !controller.Verifying;
     }
     public void StopUpdate()
     {
@@ -1584,15 +1586,15 @@ public sealed partial class IrradianceWorkspace : UserControl, IDisposable
                 HelpWindow.Open(ref noticesWindow, helpWindow!, "Third-party notices", reader.ReadToEnd());
             })));
     }
-    private void ShowSavedStudies()
+    private void ClearSavedStudies()
     {
         try
         {
             var (count, bytes) = AcceptedResultVault.StorageUsage();
-            string message = $"{count} saved studies use {bytes / 1048576.0:F1} MB. They let the app reuse earlier results for the active photo.\n\nClear saved studies now? The current result and saved masks remain available.";
-            if (MessageBox.Show(owner, message, "Saved studies", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+            string message = $"Delete all saved study results to free up disk space?\n\nSaved studies ({count}) use {bytes / 1048576.0:F1} MB. Your current result and saved masks stay available.";
+            if (MessageBox.Show(owner, message, "Clear studies", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
             int removed = AcceptedResultVault.ClearKnown();
-            MessageBox.Show(owner, $"Removed {removed} saved studies. Your current result and edited masks are unchanged.", "Saved studies");
+            MessageBox.Show(owner, $"Removed {removed} saved {(removed == 1 ? "study" : "studies")}.", "Clear studies");
         }
         catch (Exception ex) { MessageBox.Show(owner, ex.Message, "Saved studies could not be cleared", MessageBoxButton.OK, MessageBoxImage.Error); }
     }
