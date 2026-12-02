@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -86,11 +87,40 @@ public sealed class ResponsiveLayoutTests
                 field.BringIntoView(); await Task.Delay(30); window.UpdateLayout();
                 AssertVisibleInsideWorkspace(field, window.Irradiance);
             }
-            var diffuse = Descendants<CheckBox>(window.Irradiance).Single(c => Equals(c.Content, "Assume uniform sky brightness"));
+            var diffuse = Descendants<ComboBox>(window.Irradiance).Single(c => AutomationProperties.GetName(c) == "Diffuse sky model");
             diffuse.BringIntoView(); await Task.Delay(30); window.UpdateLayout();
             AssertVisibleInsideWorkspace(diffuse, window.Irradiance);
             Capture(window, $"historical-data-{width}-{height}");
             Assert.Same(completed, window.Completed); Assert.True(window.ExportEnabledForTest);
+        }
+        finally { window.Close(); await window.InputsSettled; }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DiffuseModelPickerRestoresAndCalculatesTheSelectedModel(bool savedIsotropic) => Sta(async () =>
+    {
+        using var fixture = new Fixture();
+        AppData.SaveSettings(fixture.Settings with { Isotropic = savedIsotropic });
+        using var service = new AppServices(fixture.Debug);
+        var window = new MainWindow(applicationServices: service, loadExampleOnFirstRun: false);
+        try
+        {
+            window.Show();
+            var picker = Descendants<ComboBox>(window.Irradiance).Single(c => AutomationProperties.GetName(c) == "Diffuse sky model");
+            Assert.Equal(new[] { "Hay–Davies", "Isotropic" }, picker.Items.Cast<string>());
+            Assert.Equal(savedIsotropic ? "Isotropic" : "Hay–Davies", picker.SelectedItem);
+            window.Calculate(); await Until(() => !window.UpdatingForTest);
+            Assert.Equal(savedIsotropic, window.Completed!.Settings.Isotropic);
+            picker.SelectedItem = savedIsotropic ? "Hay–Davies" : "Isotropic";
+            await window.InputsSettled;
+            Assert.Equal(UpdateState.UpdateRequired, window.UpdateStateForTest);
+            Assert.Equal(!savedIsotropic, AppData.ReadSettings()!.Isotropic);
+            Assert.Equal(1, fixture.Runs);
+            window.Calculate(); await Until(() => !window.UpdatingForTest);
+            Assert.Equal(!savedIsotropic, window.Completed!.Settings.Isotropic);
+            Assert.Equal(2, fixture.Runs);
         }
         finally { window.Close(); await window.InputsSettled; }
     });
