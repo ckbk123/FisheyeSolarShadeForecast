@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using Microsoft.Web.WebView2.Wpf;
 using SolarShade.Desktop;
 using Xunit;
 using static ManualUpdateTests;
@@ -218,20 +219,10 @@ public sealed class EquipmentAngleControlTests
         var window = new MainWindow(loadExampleOnFirstRun: false, applicationServices: service);
         try
         {
-            window.Show(); window.Workspaces.Select("orientation"); window.UpdateLayout();
-            var map = (OrientationWorkspace)window.Workspaces.Active!.View;
-            Microsoft.Web.WebView2.Wpf.WebView2? web = null;
-            var timeout = System.Diagnostics.Stopwatch.StartNew();
-            while (timeout.Elapsed < TimeSpan.FromSeconds(30))
-            {
-                web = Descendants(map).OfType<Microsoft.Web.WebView2.Wpf.WebView2>().FirstOrDefault();
-                if (web?.CoreWebView2 != null && web.Visibility == Visibility.Visible) break;
-                await Task.Delay(100);
-            }
-            Assert.NotNull(web?.CoreWebView2);
+            var web = await OpenMap(window);
             var settings = window.IrradianceController.Settings;
             var saved = settings with { };
-            string labels = await web!.ExecuteScriptAsync("""
+            string labels = await web.ExecuteScriptAsync("""
                 (() => {
                   const labels = [];
                   for (const [device, values] of [['panel',[18.5,275]],['phone',[67,41.5]]]) {
@@ -266,6 +257,60 @@ public sealed class EquipmentAngleControlTests
         }
         finally { window.Close(); await window.InputsSettled; }
     });
+
+    [Theory]
+    [InlineData(1280, 600, 1.0)]
+    [InlineData(900, 420, 1.5)]
+    [InlineData(480, 280, 2.0)]
+    public void EmbeddedMapKeepsControlsAndReadoutReachable(int width, int height, double scale) => Sta(async () =>
+    {
+        using var fixture = new Fixture();
+        using var service = new AppServices(fixture.Debug);
+        var window = new MainWindow(loadExampleOnFirstRun: false, applicationServices: service);
+        try
+        {
+            var web = await OpenMap(window);
+            var size = System.Text.Json.JsonSerializer.Serialize(new { width, height, deviceScaleFactor = scale, mobile = false });
+            await web.CoreWebView2.CallDevToolsProtocolMethodAsync("Emulation.setDeviceMetricsOverride", size);
+            await web.ExecuteScriptAsync("document.querySelector('[data-active=phone]').click()");
+            Assert.Equal(width.ToString(), await web.ExecuteScriptAsync("innerWidth"));
+            Assert.Equal(height.ToString(), await web.ExecuteScriptAsync("innerHeight"));
+            Assert.Equal("true", await web.ExecuteScriptAsync("document.documentElement.scrollWidth <= innerWidth"));
+            if (width == 1280)
+                Assert.Equal("true", await web.ExecuteScriptAsync("document.querySelector('.measurements').getBoundingClientRect().bottom <= innerHeight"));
+            var sceneHeight = await web.ExecuteScriptAsync("Math.round(document.getElementById('scene').getBoundingClientRect().height)");
+            Assert.InRange(int.Parse(sceneHeight), 160, height * 2 / 3);
+            foreach (var id in new[] { "apply-angles", "separation", "fit-view" })
+            {
+                string visible = await web.ExecuteScriptAsync($$"""
+                    (() => {
+                      const control = document.getElementById('{{id}}');
+                      control.scrollIntoView({block: 'center', inline: 'nearest'});
+                      const rect = control.getBoundingClientRect();
+                      return control.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+                    })()
+                    """);
+                Assert.True(visible == "true", $"{id} must be reachable in {width} × {height}.");
+            }
+        }
+        finally { window.Close(); await window.InputsSettled; }
+    });
+
+    private static async Task<WebView2> OpenMap(MainWindow window)
+    {
+        window.Show();
+        Assert.True(window.Workspaces.Select("orientation"));
+        window.UpdateLayout();
+        var map = (OrientationWorkspace)window.Workspaces.Active!.View;
+        var timeout = System.Diagnostics.Stopwatch.StartNew();
+        while (timeout.Elapsed < TimeSpan.FromSeconds(30))
+        {
+            var web = Descendants(map).OfType<WebView2>().FirstOrDefault();
+            if (web?.CoreWebView2 != null && web.Visibility == Visibility.Visible) return web;
+            await Task.Delay(100);
+        }
+        throw new TimeoutException("The embedded orientation map did not open.");
+    }
 
     private static IEnumerable<DependencyObject> Descendants(DependencyObject root)
     {
