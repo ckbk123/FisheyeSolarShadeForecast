@@ -59,16 +59,17 @@ public sealed partial class IrradianceWorkspace
         PathField(inputs, "Sky photo folder", "SkyFolder", PickSkyFolder);
         var imageButtons = new WrapPanel(); imageButtons.Children.Add(choosePhoto); inputs.Children.Add(imageButtons);
         choosePhoto.Click += (_, _) => PickSkyPhoto(); importMask.Click += (_, _) => PickMask();
-        generateMask.Click += async (_, _) => await GenerateMask();
-        AutomationProperties.SetAutomationId(generateMask, "GenerateSkyMask");
-        StudioTheme.Help(generateMask, "Prepare the selected photo’s mask for inspection or editing. Weather and irradiance are calculated separately.");
-        inputs.Children.Add(generateMask);
         StudioTheme.Help(choosePhoto, "Choose the original sky photograph taken with the calibrated lens.");
         StudioTheme.Help(importMask, "Import a mask image with the same dimensions as the sky photo. Bright pixels mean open sky by default.");
         images = Combo(inputs, "Active sky photo", []); images.SelectionChanged += (_, _) => { if (!loading && images.SelectedItem is string name) SelectSkyPhoto(Path.Combine(PortablePaths.Resolve(settings.SkyFolder), name)); };
         StudioTheme.Help(choosePhoto, PhotoSwitchHelp);
         model = Combo(inputs, "Sky segmentation", Enum.GetNames<SkyModel>()); model.SelectionChanged += (_, _) => { if (!loading && model.SelectedIndex >= 0) { settings.Model = (SkyModel)model.SelectedIndex; settings.SelectedMaskId = null; Changed(); RefreshMaskChoices(); } };
         resolution = Combo(inputs, "Mask quality", ["Original Quality (Slower)", "Reduced Quality (Faster)"]); resolution.SelectionChanged += (_, _) => { if (!loading) { settings.Resolution = resolution.SelectedIndex == 1 ? 512 : 1024; settings.SelectedMaskId = null; Changed(); RefreshMaskChoices(); } };
+
+        generateMask.Click += async (_, _) => await GenerateMask();
+        AutomationProperties.SetAutomationId(generateMask, "GenerateSkyMask");
+        StudioTheme.Help(generateMask, "Prepare the selected photo’s mask for inspection or editing. Weather and irradiance are calculated separately.");
+        inputs.Children.Add(generateMask);
 
         var feedback = Label("", 12);
         feedback.SetBinding(TextBlock.TextProperty, new Binding(nameof(detail.Text)) { Source = detail });

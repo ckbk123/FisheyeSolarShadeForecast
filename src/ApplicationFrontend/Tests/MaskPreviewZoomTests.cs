@@ -26,6 +26,9 @@ public sealed class MaskPreviewZoomTests
             window.Show();
             Assert.True(window.Workspaces.Select("images")); window.UpdateLayout();
             var quality = Descendants<ComboBox>(window).Single(c => AutomationProperties.GetName(c) == "Mask quality");
+            var inputs = Assert.IsType<StackPanel>(quality.Parent);
+            var next = Assert.IsType<Button>(inputs.Children[inputs.Children.IndexOf(quality) + 1]);
+            Assert.Equal("GenerateSkyMask", AutomationProperties.GetAutomationId(next));
             Assert.Equal(new[] { "Original Quality (Slower)", "Reduced Quality (Faster)" }, quality.Items.Cast<string>());
             Assert.Equal(choice, quality.SelectedIndex);
             quality.SelectedIndex = 1 - choice;
