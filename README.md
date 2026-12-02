@@ -6,6 +6,8 @@ Project agents should follow the [contribution and delivery guide](AGENTS.md).
 
 ## Current application — 2 December 2026
 
+**Preview 0.3.20** names the **Diffuse sky model** in Solar Irradiance. Choose **Hay–Davies** or **Isotropic**, then click **Update results**.
+
 **Preview 0.3.19** places **Generate mask** directly below **Mask quality** in Images & calibration.
 
 **Preview 0.3.18** fixes mask removal in read-only Windows folders. Removing the selected mask clears the picker and displays a red **NO MASK** stamp. Select a saved mask to preview it, then click **Update results** to calculate. Updating an empty selection uses the original AI mask and recreates it if needed.

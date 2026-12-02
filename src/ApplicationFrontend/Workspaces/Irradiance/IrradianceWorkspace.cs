@@ -106,7 +106,8 @@ public sealed partial class IrradianceWorkspace : UserControl, IDisposable
     private readonly IrradianceChart chart = new();
     private readonly Button export = new() { Content = "Export data", IsEnabled = false };
     private ComboBox provider = null!, model = null!, resolution = null!, images = null!, zone = null!, window = null!;
-    private CheckBox isotropic = null!, useSystemZone = null!;
+    private ComboBox diffuseModel = null!;
+    private CheckBox useSystemZone = null!;
     private DatePicker graphDay = null!;
     public IrradianceWorkspace(Window owner, IrradianceWorkspaceController controller, Func<TimeZoneInfo>? systemZoneProvider = null, bool loadExampleOnFirstRun = true)
     {
@@ -220,8 +221,15 @@ public sealed partial class IrradianceWorkspace : UserControl, IDisposable
         StudioTheme.Help(window, "Use the source file’s timestamp convention. Native workbook metadata takes precedence over these interval settings.");
         StudioTheme.Help(fields["ImportIntervalMinutes"], "For a file without interval metadata, enter the duration represented by one source row in minutes.");
         inputs.Children.Add(weatherSource);
-        isotropic = new() { Content = "Assume uniform sky brightness", Margin = new(0, 8, 0, 8) }; isotropic.Checked += (_, _) => { if (!loading) { settings.Isotropic = true; Changed(); } }; isotropic.Unchecked += (_, _) => { if (!loading) { settings.Isotropic = false; Changed(); } }; inputs.Children.Add(isotropic);
-        StudioTheme.Help(isotropic, "The isotropic model treats diffuse light as uniform across the sky. The default Hay–Davies model includes brighter sky around the sun.");
+        diffuseModel = Combo(inputs, "Diffuse sky model", ["Hay–Davies", "Isotropic"]);
+        AutomationProperties.SetAutomationId(diffuseModel, "DiffuseSkyModel");
+        StudioTheme.Help(diffuseModel, "Hay–Davies includes brighter sky around the sun. Isotropic assumes uniform diffuse light across the sky.");
+        diffuseModel.SelectionChanged += (_, _) =>
+        {
+            if (loading || diffuseModel.SelectedIndex < 0) return;
+            settings.Isotropic = diffuseModel.SelectedIndex == 1;
+            Changed();
+        };
         update.Background = StudioTheme.Blue; update.Foreground = Brushes.White;
         System.Windows.Automation.AutomationProperties.SetAutomationId(update, "UpdateResults");
         System.Windows.Automation.AutomationProperties.SetAutomationId(refreshData, "RefreshData");
@@ -445,7 +453,8 @@ public sealed partial class IrradianceWorkspace : UserControl, IDisposable
         loading = true; invalidFields.Clear(); phoneTiltEditOrigin = null;
         foreach (var (name, box) in fields) { box.ClearValue(Control.BorderBrushProperty); var value = typeof(UserSettings).GetProperty(name)!.GetValue(settings); box.Text = value is DateTime d ? d.ToString("dd.MM.yyyy") : Convert.ToString(value, CultureInfo.InvariantCulture); }
         RefreshEquipmentControls();
-        model.SelectedIndex = (int)settings.Model; resolution.SelectedIndex = settings.Resolution == 512 ? 1 : 0; provider.SelectedIndex = settings.Provider; UpdateTimeZoneControls(); window.SelectedIndex = settings.ImportWindow; isotropic.IsChecked = settings.Isotropic;
+        model.SelectedIndex = (int)settings.Model; resolution.SelectedIndex = settings.Resolution == 512 ? 1 : 0; provider.SelectedIndex = settings.Provider; UpdateTimeZoneControls(); window.SelectedIndex = settings.ImportWindow;
+        diffuseModel.SelectedIndex = settings.Isotropic ? 1 : 0;
         showSunPath.IsChecked = settings.ShowSunPath; maskPreview.ShowOverlay = settings.ShowSunPath;
         showCardinals.IsChecked = settings.ShowCardinalDirections; photo.ShowOverlay = settings.ShowCardinalDirections;
         PopulateImages();
@@ -1600,7 +1609,7 @@ public sealed partial class IrradianceWorkspace : UserControl, IDisposable
     public void SetTimeZoneForTest(bool automatic, string zoneId)
     { useSystemZone.IsChecked = automatic; if (!automatic) zone.SelectedValue = zoneId; }
     public void SetPanelForTest(double tilt, double azimuth) { settings.PanelTilt = tilt; settings.PanelAzimuth = azimuth; LoadFields(); Changed(); }
-    public void SetDiffuseModelForTest(bool useIsotropic) => isotropic.IsChecked = useIsotropic;
+    public void SetDiffuseModelForTest(bool useIsotropic) => diffuseModel.SelectedIndex = useIsotropic ? 1 : 0;
     public void CommitFieldForTest(string property, string value)
     {
         var field = fields[property]; field.Text = value;
