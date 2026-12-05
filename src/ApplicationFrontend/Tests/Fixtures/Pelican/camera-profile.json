@@ -1,0 +1,28 @@
+{
+  "Calibration": {
+    "SchemaVersion": 2,
+    "CameraModel": 0,
+    "ImageWidth": 3000,
+    "ImageHeight": 4000,
+    "PrincipalPoint": [
+      1537.099017002482,
+      1983.5499593573084
+    ],
+    "IncidentAngleToRadiusPolynomial": [
+      0,
+      683.8753236571124,
+      -113.30522210355947,
+      210.87454549610422,
+      -85.22997797072321
+    ],
+    "MaximumIncidentAngleDegrees": 91.72373231633475,
+    "ImageCircleRadiusPixels": 1109.7974793567284,
+    "RmsError": 2.576196645093288,
+    "UsedImageCount": 12,
+    "RejectedImages": [],
+    "CreatedUtc": "2026-12-04T08:57:56.1000447+00:00",
+    "Algorithm": "Native C# py-omnicalib port: linear initialization \u002B SE(3) Levenberg-Marquardt"
+  },
+  "Source": "work/field-results/s3/boards",
+  "CoverageNote": "Provisional maximum angle from fitted checkerboard observations; not independent edge validation."
+}

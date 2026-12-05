@@ -131,6 +131,60 @@ public sealed class IrradianceDataExportTests
     }
 
     [Fact]
+    public void PelicanTwilightExportKeepsSourceGhiAndTheShadedPanelReadingSeparate() => Sta(async () =>
+    {
+        using var fixture = new Fixture();
+        string inputs = Path.Combine(AppContext.BaseDirectory, "Fixtures", "Pelican");
+        var settings = fixture.Settings with
+        {
+            SkyImage = Path.Combine(inputs, "site.jpg"), SkyFolder = inputs,
+            ProfilePath = Path.Combine(inputs, "camera-profile.json"),
+            PanelTilt = 0, CameraTilt = 0, CameraRoll = 0, BottomAzimuth = 180, ApparentFullFovDegrees = 180,
+            Latitude = 43.56211301102519, Longitude = 1.477605970001264, Elevation = 0,
+            Zone = "Romance Standard Time", UseSystemTimeZone = false, Substeps = 60, Isotropic = false
+        };
+        AppData.SaveSettings(settings);
+        var start = new DateTimeOffset(2025, 5, 1, 18, 0, 0, TimeSpan.Zero);
+        using var service = new AppServices(fixture.Debug);
+        var window = new MainWindow(loadExampleOnFirstRun: false, applicationServices: service);
+        try
+        {
+            await window.InputsSettled;
+            window.Irradiance.SelectWeatherFile(Path.Combine(inputs, "twilight-weather.csv"));
+            window.Irradiance.ImportMaskForTest(Path.Combine(inputs, "sky-mask_no shad.png"),
+                "Pélican white reference", centeredDisk: false);
+            await window.InputsSettled;
+            window.Calculate();
+            await Until(() => !window.UpdatingForTest);
+            Assert.True(window.ExportEnabledForTest, window.IrradianceController.Source.Reason);
+            var result = Assert.IsType<Evaluation>(window.Completed);
+            Assert.Equal(180, result.MaskEdge!.EffectiveFullDegrees);
+            var options = new DataExportOptions(Fields: IrradianceFields.Panel | IrradianceFields.Weather);
+            string folder = AppServices.Export(result, fixture.Root, options);
+            using var book = ZipFile.OpenRead(Path.Combine(folder, "irradiance.xlsx"));
+            var rows = Part(book, "xl/worksheets/sheet1.xml").Descendants(Spreadsheet + "row").ToArray();
+            Assert.Equal(3, rows.Length);
+            var twilight = rows[1];
+            Assert.Equal(start, DateTimeOffset.Parse(Cell(twilight, 'A')!, CultureInfo.InvariantCulture));
+            Assert.Equal(0d, Number(twilight, 'B'));
+            Assert.Equal(25.42, Number(twilight, 'C')!.Value, 8);
+            Assert.Null(Cell(twilight, 'D'));
+            // A future footprint correction can restore the last fraction of a W/m² lost at the rim.
+            double shaded = Number(twilight, 'F')!.Value;
+            Assert.InRange(shaded, 25.3415, 25.42 + 1e-9);
+            Assert.Equal(shaded / 25.42, Number(twilight, 'E')!.Value, 8);
+            Assert.Equal(24.33, Number(twilight, 'G'));
+            Assert.Equal(0d, Number(twilight, 'H'));
+            Assert.Equal(25.42, Number(twilight, 'I'));
+            Assert.Equal(start.AddHours(1), DateTimeOffset.Parse(Cell(rows[2], 'A')!, CultureInfo.InvariantCulture));
+            Assert.Null(Cell(rows[2], 'D'));
+            Assert.Null(Cell(rows[2], 'E'));
+            Assert.Equal(0d, Number(rows[2], 'F'));
+        }
+        finally { window.Close(); await window.InputsSettled; }
+    });
+
+    [Fact]
     public async Task EmptySelectionDoesNotCreateAnExport()
     {
         using var fixture = new Fixture(); using var service = new AppServices(fixture.Debug);
