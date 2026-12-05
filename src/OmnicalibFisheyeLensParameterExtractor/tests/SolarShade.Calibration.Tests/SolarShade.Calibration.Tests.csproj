@@ -23,4 +23,7 @@
     <ProjectReference Include="..\..\SolarShade.Calibration.Validation\SolarShade.Calibration.Validation.csproj" />
     <ProjectReference Include="..\..\..\SolarShade.Camera\SolarShade.Camera.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <None Update="Fixtures/VincentFourSites/*.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>
