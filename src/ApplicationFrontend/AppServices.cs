@@ -318,10 +318,12 @@ public sealed class AppServices : IIrradianceService
             SunPathOverlayResult? activeSunPath = null;
             if (activeMask != null && activeProfile != null)
             {
+                var coverageDisk = PhotoCoverageDisk.Resolve(s, activeMask.Disk, activeMask.Result.Width, activeMask.Result.Height, activeMask.PhotoSha256);
                 string nextSunPath = AppData.Key(new { Solar = nextGeometry, profileKey,
                     activeMask.Result.Width, activeMask.Result.Height, activeMask.Disk,
                     s.BottomAzimuth, s.CameraTilt, s.CameraRoll, s.Zone,
                     Library = AppData.LibraryVersion(typeof(SunPathOverlayGenerator)) });
+                if (s.ManualCoverageDisk != null) nextSunPath = AppData.Key(new { Source = nextSunPath, CoverageDisk = coverageDisk });
                 if (sunPath == null || sunPathKey != nextSunPath)
                 { sunPath = await Task.Run(() => Values.Read<SunPathOverlayResult>("sun-path", nextSunPath), ct); sunPathKey = nextSunPath; }
                 bool reused = sunPath != null && sunPathKey == nextSunPath;
@@ -332,7 +334,7 @@ public sealed class AppServices : IIrradianceService
                     var next = await Task.Run(() => SunPathOverlayGenerator.Generate(geometry!,
                         new CalibratedSkyProjection(activeProfile.Calibration,
                             EquipmentOrientation.ToCameraPose(s),
-                            new(activeMask.Disk.CenterX, activeMask.Disk.CenterY, activeMask.Disk.Radius)), zone, ct: ct), ct);
+                            coverageDisk), zone, ct: ct), ct);
                     ct.ThrowIfCancellationRequested(); sunPath = next; sunPathKey = nextSunPath; SunPathGenerationCount++;
                     await Task.Run(() => Values.Write("sun-path", nextSunPath, next), ct);
                 }
@@ -349,16 +351,21 @@ public sealed class AppServices : IIrradianceService
 
             if (activeMask != null && activeProfile != null)
             {
+                var coverageDisk = PhotoCoverageDisk.Resolve(s, activeMask.Disk, activeMask.Result.Width, activeMask.Result.Height, activeMask.PhotoSha256);
                 string nextScene = AppData.Key(new { maskKey, profileKey, s.BottomAzimuth, s.CameraTilt, s.CameraRoll,
                     Library = AppData.LibraryVersion(typeof(PanelSkyScene)) });
+                if (s.ManualCoverageDisk != null) nextScene = AppData.Key(new { Source = nextScene, CoverageDisk = coverageDisk });
                 debug.RecordInput("camera-scene", new { Fingerprint = nextScene });
                 if (scene == null || sceneKey != nextScene)
                 {
                     progress("Preparing panel visibility");
                     var next = await Task.Run(() => new PanelSkyScene(SkyShadingModule.DecodeMask(activeMask.Png), activeProfile.Calibration,
                         EquipmentOrientation.ToCameraPose(s),
-                        new(activeMask.Disk.CenterX, activeMask.Disk.CenterY, activeMask.Disk.Radius),
+                        coverageDisk,
                         isObservedExtensionPixel: activeProfile.Calibration.LinearExtensionStartDegrees.HasValue && activeMask.Variant?.IsImported != true
+                            ? (x, y) => MaskEdgeProbe.IsObservedPixel(x, y, activeMask.Disk, activeMask.Result.Crop, activeMask.Result.InputSize)
+                            : null,
+                        isObservedPixel: s.ManualCoverageDisk != null && activeMask.Variant?.IsImported != true
                             ? (x, y) => MaskEdgeProbe.IsObservedPixel(x, y, activeMask.Disk, activeMask.Result.Crop, activeMask.Result.InputSize)
                             : null), ct);
                     ct.ThrowIfCancellationRequested(); scene = next; sceneKey = nextScene;
@@ -550,10 +557,12 @@ public sealed class AppServices : IIrradianceService
             CardinalDirectionOverlayResult? activeCardinals = null;
             if (activeMask != null && activeProfile != null)
             {
+                var coverageDisk = PhotoCoverageDisk.Resolve(s, activeMask.Disk, activeMask.Result.Width, activeMask.Result.Height, activeMask.PhotoSha256);
                 string nextCardinal = AppData.Key(new { Image = AppData.FileKey(s.SkyImage), profileKey,
                     activeMask.Result.Width, activeMask.Result.Height, activeMask.Disk,
                     s.BottomAzimuth, s.CameraTilt, s.CameraRoll,
                     Library = AppData.LibraryVersion(typeof(CardinalDirectionOverlayGenerator)) });
+                if (s.ManualCoverageDisk != null) nextCardinal = AppData.Key(new { Source = nextCardinal, CoverageDisk = coverageDisk });
                 if (cardinals == null || cardinalKey != nextCardinal)
                 { cardinals = await Task.Run(() => Values.Read<CardinalDirectionOverlayResult>("cardinals", nextCardinal), ct); cardinalKey = nextCardinal; }
                 bool reused = cardinals != null && cardinalKey == nextCardinal;
@@ -565,7 +574,7 @@ public sealed class AppServices : IIrradianceService
                     var next = await Task.Run(() => CardinalDirectionOverlayGenerator.Generate(
                         new CalibratedSkyProjection(activeProfile.Calibration,
                             EquipmentOrientation.ToCameraPose(s),
-                            new(activeMask.Disk.CenterX, activeMask.Disk.CenterY, activeMask.Disk.Radius)), ct: ct), ct);
+                            coverageDisk), ct: ct), ct);
                     ct.ThrowIfCancellationRequested(); cardinals = next; cardinalKey = nextCardinal; CardinalGenerationCount++;
                     await Task.Run(() => Values.Write("cardinals", nextCardinal, next), ct);
                 }

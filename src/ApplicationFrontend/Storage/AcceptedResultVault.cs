@@ -38,7 +38,8 @@ internal static class AcceptedResultVault
             End = services ? s.End : (DateTime?)null, s.Zone,
             Provider = services ? s.Provider : (int?)null, s.ImportWindow, s.ImportIntervalMinutes, s.Substeps, s.Isotropic
         });
-        if (s.ApparentFullFovDegrees.HasValue) return AppData.Key(new { baseline, s.ApparentFullFovDegrees });
+        if (s.ApparentFullFovDegrees.HasValue) baseline = AppData.Key(new { baseline, s.ApparentFullFovDegrees });
+        if (s.ManualCoverageDisk != null) return AppData.Key(new { baseline, s.ManualCoverageDisk });
         return baseline;
     }
     private static string Folder(string key) => Path.Combine(AppData.PathFor("AcceptedResults"), key);

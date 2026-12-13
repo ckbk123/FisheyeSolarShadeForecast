@@ -82,6 +82,10 @@ At the default upward pose with zero roll and image top facing North, the shared
 
 SolarShade proposes one edge from the selected mask. It looks for a band that stays at least 95% black through 180° full FOV. Open **Refine edge…** to see the proposal, zoom the photo or mask, and adjust the circle with the slider or angle entry. Choose **Use edge for shading** and then **Update results**. The same edge is used for the grid, sun path and irradiance. The slider goes up to 270° where the lens fit supports an outward projection. [See the example and field trials](../../docs/MASK_EDGE_EXPERIMENT.md).
 
+The **Photo coverage disk** inputs in **Refine edge** adjust center X, center Y and radius in oriented image pixels, independently of the fitted optical center and angular FOV. Pixel (0, 0) is the top-left pixel. Orange dashes show photo coverage; green shows the optical limit. Fit the scene-to-housing rim, choose **Use edge for shading**, then **Update results**. The saved geometry survives reopening this photo and clears when a different photo is chosen or replaces it. **Use automatic disk** restores the original disk rule. An expanded AI disk cannot recover pixels outside its classified crop; those directions remain unknown.
+
+For the original Pélican fixture, the independently traced rim is center (1551.38, 1956.29), radius 1182.63 pixels at unchanged 180° optical FOV. This manual correction recovers its western daylight path. It does not establish automatic detection accuracy on other photos.
+
 ## Sun-path preview
 
 **Show sun path** places semi-transparent yellow daily tracks over the black-and-white mask for the studied period. It uses the same solar positions, camera pose and calibrated projection as shading. Tracks also appear over obstructions so you can assess the alignment. Positions outside the calibrated view are omitted, and unrelated day/night segments are never joined.

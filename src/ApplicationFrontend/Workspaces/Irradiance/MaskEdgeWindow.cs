@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media.Imaging;
 using SolarShade.Core.Models;
+using SolarShade.Shading;
 
 namespace SolarShade.Desktop;
 
@@ -23,6 +24,12 @@ internal sealed class MaskEdgeWindow : Window
     private readonly TextBlock hint = IrradianceWorkspace.Label("", 12);
     private readonly Button reset = new() { Content = "Use suggestion", Visibility = Visibility.Collapsed };
     private readonly Button save = new() { Content = "Use edge for shading", MinWidth = 80, IsEnabled = false, Margin = new Thickness(0, 0, 6, 0) };
+    private readonly TextBox diskX = new() { Width = 82 };
+    private readonly TextBox diskY = new() { Width = 82 };
+    private readonly TextBox diskRadius = new() { Width = 82 };
+    private readonly Button automaticDisk = new() { Content = "Use automatic disk", Margin = new(8, 0, 0, 0) };
+    private ImageDisk defaultDisk;
+    private bool diskEdited;
     private double? suggested;
     private bool editable, syncing, edited, loading = true;
     private string? failure;
@@ -32,13 +39,13 @@ internal sealed class MaskEdgeWindow : Window
 
     internal MaskEdgeWindow(Window owner, string photoPath, BitmapSource photo, MaskAsset? mask,
         SkyPhotoFieldOfView field, Task<AppliedMaskEdge?> proposal, Func<CancellationToken, Task<MaskAsset>> prepareMask,
-        double? currentFullDegrees, Action<double?> saveEdge)
+        double? currentFullDegrees, Action<double?, ImageDisk?> saveEdge, ImageDisk? currentCoverageDisk = null)
     {
         this.photoPath = photoPath;
         this.mask = mask;
         this.proposal = proposal; this.prepareMask = prepareMask;
         calibration = field.EffectiveCalibration ?? throw new ArgumentException("Choose a usable camera profile.", nameof(field));
-        Title = "Refine edge"; Width = 740; Height = 640;
+        Title = "Refine edge"; Width = 820; Height = 740;
         WindowWorkArea.FitToOwner(this, owner);
         var root = new DockPanel { Margin = new Thickness(14) };
         Content = root;
@@ -54,9 +61,40 @@ internal sealed class MaskEdgeWindow : Window
         AutomationProperties.SetName(degrees, "Full field of view in degrees");
         AutomationProperties.SetAutomationId(slider, "ApparentFovSlider");
         AutomationProperties.SetAutomationId(degrees, "ApparentFullFovDegrees");
-        StudioTheme.Help(degrees, "Full angle across the lens. Align the green circle with the visible rim.");
+        StudioTheme.Help(degrees, "Full optical angle around the fitted lens axis. Adjust photo coverage separately below.");
         DockPanel.SetDock(input, Dock.Top); root.Children.Add(input);
 
+
+        var diskInputs = new StackPanel { Margin = new(0, 0, 0, 8) };
+        diskInputs.Children.Add(IrradianceWorkspace.Label("Photo coverage disk (image pixels)", 13));
+        var diskRow = new StackPanel { Orientation = Orientation.Horizontal };
+        AddDiskInput("Center X", diskX, "CoverageDiskCenterX");
+        AddDiskInput("Center Y", diskY, "CoverageDiskCenterY");
+        AddDiskInput("Radius", diskRadius, "CoverageDiskRadius");
+        AutomationProperties.SetAutomationId(automaticDisk, "UseAutomaticCoverageDisk");
+        diskRow.Children.Add(automaticDisk);
+        diskInputs.Children.Add(diskRow);
+        var diskHelp = IrradianceWorkspace.Label("Orange dashes: photo coverage. Green: optical FOV. Fit the photographed rim; (0, 0) is top left.", 12);
+        diskHelp.TextWrapping = TextWrapping.Wrap;
+        diskInputs.Children.Add(diskHelp);
+        DockPanel.SetDock(diskInputs, Dock.Top); root.Children.Add(diskInputs);
+        defaultDisk = mask == null
+            ? new(calibration.PrincipalPoint[0], calibration.PrincipalPoint[1], calibration.ImageCircleRadiusPixels)
+            : new(mask.Disk.CenterX, mask.Disk.CenterY, mask.Disk.Radius);
+        diskEdited = currentCoverageDisk != null;
+        WriteDisk(currentCoverageDisk ?? defaultDisk);
+        foreach (var box in new[] { diskX, diskY, diskRadius })
+            box.TextChanged += (_, _) => { if (!syncing) { diskEdited = true; Refresh(); } };
+        automaticDisk.Click += (_, _) => { diskEdited = false; WriteDisk(defaultDisk); Refresh(); };
+
+        void AddDiskInput(string label, TextBox box, string id)
+        {
+            diskRow.Children.Add(new Label { Content = label, Target = box });
+            AutomationProperties.SetAutomationId(box, id);
+            AutomationProperties.SetName(box, label + " in image pixels");
+            box.VerticalContentAlignment = VerticalAlignment.Center;
+            diskRow.Children.Add(box);
+        }
         var controls = new DockPanel { Margin = new(2, 0, 0, 6) };
         var showMask = new CheckBox { Content = "Show mask", IsEnabled = mask != null, VerticalAlignment = VerticalAlignment.Center };
         DockPanel.SetDock(showMask, Dock.Right); controls.Children.Add(showMask);
@@ -81,7 +119,7 @@ internal sealed class MaskEdgeWindow : Window
         {
             if (!save.IsEnabled) return;
             double? chosen = ReadAngle();
-            saveEdge(edited ? chosen : null);
+            saveEdge(edited ? chosen : null, diskEdited ? ReadDisk() : null);
             Close();
         };
         var cancel = new Button { Content = "Cancel", MinWidth = 70 }; cancel.Click += (_, _) => Close();
@@ -135,6 +173,8 @@ internal sealed class MaskEdgeWindow : Window
             var bitmap = await Task.Run(() => IrradianceWorkspace.Bitmap(active.Png), ct);
             ct.ThrowIfCancellationRequested();
             preview.Photo.SetOverlay(bitmap); showMask.IsEnabled = true;
+            defaultDisk = new(active.Disk.CenterX, active.Disk.CenterY, active.Disk.Radius);
+            if (!diskEdited) WriteDisk(defaultDisk);
             var result = mask == null ? await Task.Run(() => active.SuggestEdge(calibration, ct), ct) : await proposal;
             ct.ThrowIfCancellationRequested();
             if (mask == null) PreparedMask = active;
@@ -173,14 +213,37 @@ internal sealed class MaskEdgeWindow : Window
         Refresh();
     }
 
+    private static double? ReadPixel(TextBox box) => double.TryParse(box.Text.Trim().Replace(',', '.'),
+        NumberStyles.Float, CultureInfo.InvariantCulture, out double value) && double.IsFinite(value) ? value : null;
+
+    private ImageDisk? ReadDisk()
+    {
+        if (ReadPixel(diskX) is not double x || ReadPixel(diskY) is not double y || ReadPixel(diskRadius) is not double r)
+            return null;
+        var disk = new ImageDisk(x, y, r);
+        return PhotoCoverageDisk.IsValid(disk, calibration.ImageWidth, calibration.ImageHeight) ? disk : null;
+    }
+
+    private void WriteDisk(ImageDisk disk)
+    {
+        syncing = true;
+        diskX.Text = disk.CenterX.ToString("G", CultureInfo.CurrentCulture);
+        diskY.Text = disk.CenterY.ToString("G", CultureInfo.CurrentCulture);
+        diskRadius.Text = disk.RadiusPixels.ToString("G", CultureInfo.CurrentCulture);
+        syncing = false;
+    }
+
     private void Refresh()
     {
         double? angle = ReadAngle();
         double? radius = angle is double full ? SkyPhotoFieldOfView.RadiusForApparentFov(calibration, full) : null;
+        var disk = ReadDisk();
         preview.SetEdge(calibration.PrincipalPoint[0], calibration.PrincipalPoint[1], radius);
-        save.IsEnabled = editable && angle.HasValue && (edited || suggested.HasValue);
+        preview.SetCoverageDisk(disk);
+        automaticDisk.IsEnabled = diskEdited;
+        save.IsEnabled = editable && angle.HasValue && disk != null && (edited || suggested.HasValue || diskEdited);
         reset.Visibility = suggested.HasValue && edited ? Visibility.Visible : Visibility.Collapsed;
-        hint.Text = !angle.HasValue ? $"Enter a full angle above 0° and up to {slider.Maximum:0.###}°." :
+        hint.Text = disk == null ? "Enter a center inside the image and a positive radius no larger than its diagonal." : !angle.HasValue ? $"Enter a full angle above 0° and up to {slider.Maximum:0.###}°." :
             suggested.HasValue ? $"Suggested {suggested:0.###}°" :
             loading ? "Finding the edge…" : "Mask suggestion unavailable. Set the edge on the photo.";
     }

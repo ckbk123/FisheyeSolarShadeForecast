@@ -112,7 +112,7 @@ public sealed class MaskEdgeWindowTests
         {
             var dialog = new MaskEdgeWindow(owner, settings.SkyImage, IrradianceWorkspace.Bitmap(asset.OriginalPreview),
                 null, measured, Task.FromResult<AppliedMaskEdge?>(null), ct => { observed = ct; return pending.Task; },
-                null, value => saved = value);
+                null, (value, _) => saved = value);
             dialog.SetStudyEditable(true); dialog.Show(); await Until(() => dialog.IsLoaded);
             try
             {
@@ -149,7 +149,7 @@ public sealed class MaskEdgeWindowTests
             double? saved = null;
             var dialog = new MaskEdgeWindow(owner, settings.SkyImage, IrradianceWorkspace.Bitmap(asset.OriginalPreview),
                 null, measured, Task.FromResult<AppliedMaskEdge?>(null), ct => pending.Task.WaitAsync(ct),
-                null, value => saved = value);
+                null, (value, _) => saved = value);
             dialog.SetStudyEditable(true); dialog.Show(); await Until(() => dialog.IsLoaded);
             var analysis = dialog.Analysis;
             Assert.False(analysis.IsCompleted);

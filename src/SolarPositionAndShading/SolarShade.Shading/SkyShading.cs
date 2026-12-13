@@ -67,13 +67,14 @@ public sealed partial class SkyShadingModule
     private readonly byte[] tiles;
     private readonly int tileWidth;
     private readonly double footprintBound, fullDiskMinZ, horizonMargin;
-    private readonly Func<int, int, bool>? isObservedExtensionPixel;
+    private readonly Func<int, int, bool>? isObservedExtensionPixel, isObservedPixel;
     private readonly double measuredMinZ, fullyMeasuredDiskMinZ;
     private readonly Direction capSum;
     public VisibilityEstimate Diffuse { get; }
 
     public SkyShadingModule(SkyMask mask, CalibrationResult calibration, CameraPose? pose = null,
-        ShadingOptions? options = null, ImageDisk? imageDisk = null, Func<int, int, bool>? isObservedExtensionPixel = null)
+        ShadingOptions? options = null, ImageDisk? imageDisk = null, Func<int, int, bool>? isObservedExtensionPixel = null,
+        Func<int, int, bool>? isObservedPixel = null)
     {
         this.options = options ?? new();
         var o = this.options;
@@ -84,6 +85,7 @@ public sealed partial class SkyShadingModule
             mask.Width != calibration.ImageWidth || mask.Height != calibration.ImageHeight)
             throw new ArgumentException("Mask and calibration must have identical EXIF-oriented dimensions.");
         projection = new(calibration, pose, imageDisk);
+        this.isObservedPixel = isObservedPixel;
         if (calibration.LinearExtensionStartDegrees is double measured && isObservedExtensionPixel != null)
         {
             this.isObservedExtensionPixel = isObservedExtensionPixel;
@@ -196,7 +198,7 @@ public sealed partial class SkyShadingModule
         // Entire disk below the geometric horizon: no horizontal direct flux to attenuate.
         if (s.Up <= -horizonMargin) return (0,0,0);
         var (u,v) = Basis(s);
-        if(options.UseUniformRegionShortcut && s.Up>horizonMargin && s.Dot(projection.OpticalAxis)>=fullDiskMinZ &&
+        if(options.UseUniformRegionShortcut && isObservedPixel == null && s.Up>horizonMargin && s.Dot(projection.OpticalAxis)>=fullDiskMinZ &&
             (isObservedExtensionPixel == null || s.Dot(projection.OpticalAxis) >= fullyMeasuredDiskMinZ) &&
             TryProject(s,out var px,out var py) && UniformFootprint(px,py,out var sky))
         {

@@ -66,6 +66,8 @@ public sealed class InputDependencies
             keys[ArtifactGroup.Profile] = AppData.Key(new { Measured = keys[ArtifactGroup.Profile],
                 Mask = keys[ArtifactGroup.Mask], Threshold = SolarShade.SkyPhotoMasking.MaskEdgeProbe.ProposalBlackPercent });
         keys[ArtifactGroup.Orientation] = AppData.Key(new { Image, s.CenteredDisk, importedGeometry, Profile = keys[ArtifactGroup.Profile], s.BottomAzimuth, s.CameraTilt, s.CameraRoll });
+        if (s.ManualCoverageDisk != null)
+            keys[ArtifactGroup.Orientation] = AppData.Key(new { Camera = keys[ArtifactGroup.Orientation], s.ManualCoverageDisk });
         // Date/site changes do not change the contents of an imported source workbook.
         bool services = WeatherSourceSelection.UsesServices(s);
         keys[ArtifactGroup.Irradiance] = !services
@@ -100,6 +102,7 @@ public sealed class InputDependencies
         "Model" or "Resolution" or "SelectedMaskId" => WithDependents(ArtifactGroup.Mask, settings),
         "CenteredDisk" => WithDependents(ArtifactGroup.Mask, settings) | PoseChain,
         nameof(UserSettings.ApparentFullFovDegrees) => ArtifactGroup.Profile | PoseChain,
+        nameof(UserSettings.ManualCoverageDisk) => PoseChain,
         "ProfilePath" or "CoverageAngle" => ArtifactGroup.Profile | PoseChain,
         "BottomAzimuth" or "CameraTilt" or "CameraRoll" or nameof(UserSettings.PhoneInclination)
             or nameof(UserSettings.PhoneTopHeading) or nameof(UserSettings.PhoneFacingAzimuth) or nameof(UserSettings.FlatImageTopBearing) => PoseChain,
