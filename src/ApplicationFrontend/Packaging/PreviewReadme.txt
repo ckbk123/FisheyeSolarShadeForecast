@@ -1,4 +1,4 @@
-SOLARSHADE - COLLEAGUE EVALUATION PREVIEW 0.3.23
+SOLARSHADE - COLLEAGUE EVALUATION PREVIEW 0.3.24
 
 Windows x64. Extract this entire ZIP to a writable local folder, then open
 APPLICATION.exe. Keep Example, Data and Debug Data beside the application.
@@ -24,9 +24,10 @@ runs offline using Microsoft Edge WebView2. A standalone browser can also displa
    measured clockwise from south and are undefined at zero tilt.
    Existing studies keep their saved pose.
 
-   Choosing a different sky photo clears the previous photo's masks, saved edits
-   and study results. To keep its selected mask, copy 02-sky-mask/sky-mask.png
-   from Debug Data after Update results and before switching. Import mask accepts
+   Saved edits and imports stay with the exact photo when switching sites.
+   Reopen that photo to recover its selection, then click Update results.
+   Save as new mask in the editor, then Export mask PNG copies the saved pixels,
+   even before calculating. Import mask accepts
    a mask image at the oriented photo dimensions
    without AI. Choose white or black for open sky, name the mask, then import it.
    In Refine edge, orange dashes show the photo coverage disk. Adjust its center

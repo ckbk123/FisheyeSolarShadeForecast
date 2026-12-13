@@ -201,6 +201,8 @@ public sealed class MaskPreviewZoomTests
             OpenCvSharp.Cv2.ImWrite(imported, mask);
         var a = ManualMaskStore.Import(photoA, imported, "A", centeredDisk: true);
         var b = ManualMaskStore.Import(photoB, imported, "B", centeredDisk: true);
+        string archivedA = Path.Combine(fixture.Root, "archived-site-a.png");
+        File.Copy(photoA, archivedA);
         AppData.SaveSettings(fixture.Settings with { SelectedMaskId = a.Id,
             LastMaskByPhoto = new() { [a.PhotoSha256] = a.Id, [b.PhotoSha256] = b.Id } });
         if (restart) File.Copy(photoB, photoA, true);
@@ -216,7 +218,10 @@ public sealed class MaskPreviewZoomTests
             }
             await window.InputsSettled;
             Assert.Equal(b.Id, window.IrradianceController.Settings.SelectedMaskId);
-            Assert.Empty(ManualMaskStore.List(a.PhotoSha256));
+            Assert.Single(ManualMaskStore.List(a.PhotoSha256));
+            Assert.Equal(a.Id, ManualMaskStore.Load(archivedA, a.Id).Variant.Id);
+            Assert.True(window.IrradianceController.Settings.MaskUpdatePending);
+            Assert.Null(window.Completed); Assert.False(window.ExportEnabledForTest);
             Assert.Equal(b.Id, AppData.ReadSettings()!.SelectedMaskId);
             window.Show();
             Assert.True(Descendants<MaskViewport>(window).Single().HasImage);

@@ -2,7 +2,7 @@ namespace SolarShade.Desktop;
 
 public sealed partial class IrradianceWorkspace
 {
-    private const string PhotoSwitchHelp = "Choosing a different sky photo removes the previous photo’s generated results and mask edits.";
+    private const string PhotoSwitchHelp = "Choosing a different sky photo removes the previous photo’s generated results. Saved masks stay available when you return to the same photo.";
     private bool photoChanging, photoCleanupFailed, photoUnavailable;
 
     private async Task WaitForInputWork()
@@ -92,8 +92,8 @@ public sealed partial class IrradianceWorkspace
             next.SetRefinedEdge(null);
             next.SetCoverageDisk(null);
             next.LastMaskByPhoto = new(next.LastMaskByPhoto);
-            next.LastMaskByPhoto.Remove(previous.Content);
             next.SelectedMaskId = null; next.NoMaskSelected = false;
+            next.MaskUpdatePending = true;
             // Writing the new source together with the outgoing identity makes an interrupted cleanup retryable.
             AppData.SaveSettings(next);
             settings = next;

@@ -677,7 +677,6 @@ public sealed class AppServices : IIrradianceService
                     libraries.Add(stage.LibraryVersion);
                 var discardArchives = AcceptedResultVault.PreparePhotoRemoval(cleanup, libraries);
                 DiscardAiStages(cleanup, libraries);
-                ManualMaskStore.DiscardPhoto(cleanup);
                 discardArchives();
                 if (Storage.Current is { } current) current.DiscardPhotoArtifacts(previousPhoto, prepared, inputs);
                 else Values.DiscardPhotoResults();

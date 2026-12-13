@@ -321,6 +321,7 @@ public static class SmokeTest
                     AppData.Write(Path.Combine(output, "live-providers.json"), live);
                 }
                 await VerifyMaskEditor(window, output);
+                await VerifyMaskRecovery(window, output);
                 AppData.Write(Path.Combine(output, "smoke-result.json"), new { Passed = true, Portable = portable, LoadedExampleWithoutCalculation = startsExample, RestoredSavedSettings = portable && !startsExample, ExecutableDirectory = AppContext.BaseDirectory, WorkingDirectory = Environment.CurrentDirectory, DataDirectory = AppData.Root, FirstSettings = first.Settings, UiReadyMilliseconds = readyMs, FirstRunMilliseconds = firstMs, ExplicitPanelUpdateMilliseconds = editMs, FirstDebugDirectory = first.DebugDirectory, SecondDebugDirectory = second.DebugDirectory, NativeCadence = first.Raw.NativeCadence, FirstRows = first.Run.Rows.Count, first.Run.BeforeEnergy, first.Run.AfterEnergy, First = first.TotalMilliseconds, Second = second.TotalMilliseconds, second.PreparationCount, second.Run.SkyCoverage, ModelHashes = modelHashes, LoadedDependencies = dependencies, Models = Directory.Exists(AppData.PathFor("models-v1")) ? Directory.GetFiles(AppData.PathFor("models-v1")).Select(Path.GetFileName).ToArray() : [] });
                 exitCode = 0;
             }
@@ -557,6 +558,21 @@ public static class SmokeTest
         if (id == null || window.UpdateStateForTest == UpdateState.UpToDate || window.ExportEnabledForTest)
             throw new InvalidOperationException("Saving an edit did not select it and invalidate the previous result.");
         Capture(window, Path.Combine(output, "mask-editor-selected.png"));
+        await window.InputsSettled;
+        string pngExport = Path.Combine(output, "saved-edit.png");
+        var exportMask = Find<Button>(window, b => System.Windows.Automation.AutomationProperties.GetAutomationId(b) == "ExportMaskPng");
+        await Until(() => exportMask.IsEnabled, 30);
+        var priorResult = window.Completed;
+        window.Irradiance.MaskExportPathSelector = _ => pngExport;
+        try
+        {
+            exportMask.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(() => File.Exists(pngExport), 30);
+        }
+        finally { window.Irradiance.MaskExportPathSelector = null; }
+        if (window.Completed != priorResult || window.ExportEnabledForTest ||
+            !File.ReadAllBytes(pngExport).SequenceEqual(ManualMaskStore.Load(window.Irradiance.Controller.Settings.SkyImage, id).Png))
+            throw new InvalidOperationException("Export mask PNG did not preserve the saved selection before Update results.");
         window.Calculate(); await Until(() => window.UpdateStateForTest == UpdateState.UpToDate, 90);
         var accepted = window.Completed!;
         if (accepted.Mask?.Variant?.Id != id || !window.ExportEnabledForTest)
@@ -611,6 +627,53 @@ public static class SmokeTest
             CancelPreservedStudy = true, OutsideDiskEditExported = true });
     }
 
+    private static async Task VerifyMaskRecovery(MainWindow window, string output)
+    {
+        var before = window.Completed!;
+        var selection = window.Irradiance.Controller.Settings with { };
+        var source = before.Mask!;
+        string id = source.Variant?.Id ?? throw new InvalidOperationException("The recovery check needs a saved edit.");
+        string photoA = PortablePaths.Resolve(selection.SkyImage);
+        string png = Path.Combine(output, "saved-edit.png");
+        string siteB = Path.Combine(output, "other-site");
+        Directory.CreateDirectory(siteB);
+        string photoB = Path.Combine(siteB, Path.GetFileName(photoA));
+        using (var replacement = new OpenCvSharp.Mat(source.Result.Height, source.Result.Width,
+            OpenCvSharp.MatType.CV_8UC3, new OpenCvSharp.Scalar(45, 95, 130)))
+            Cv2.ImWrite(photoB, replacement);
+        window.Irradiance.SelectSkyPhotoForTest(photoB);
+        await window.InputsSettled;
+        if (window.Completed != null || window.ExportEnabledForTest || window.Irradiance.Controller.Settings.SelectedMaskId != null ||
+            !ManualMaskStore.List(source.PhotoSha256).Any(v => v.Id == id))
+            throw new InvalidOperationException("Changing sites leaked an active mask/result or lost the saved edit.");
+        window.Irradiance.SelectSkyPhotoForTest(photoA);
+        await window.InputsSettled;
+        if (window.Irradiance.Controller.Settings.SelectedMaskId != id || !window.Irradiance.Controller.Settings.MaskUpdatePending ||
+            window.Completed != null || window.ExportEnabledForTest ||
+            !ManualMaskStore.Load(photoA, id).Png.SequenceEqual(File.ReadAllBytes(png)))
+            throw new InvalidOperationException("Returning to the original photo did not recover its exact edit for an explicit update.");
+        Capture(window, Path.Combine(output, "mask-recovered-before-update.png"));
+        window.Calculate(); await Until(() => window.UpdateStateForTest == UpdateState.UpToDate, 90);
+        var recovered = window.Completed!;
+        if (!before.Run.Rows.SequenceEqual(recovered.Run.Rows) || !before.Run.Visibility.SequenceEqual(recovered.Run.Visibility))
+            throw new InvalidOperationException("Recovered saved edit changed the calculation on matching inputs.");
+        var imported = window.Irradiance.ImportMaskForTest(png, "Reimported PNG export", centeredDisk: false);
+        await window.InputsSettled;
+        var importedPng = ManualMaskStore.Load(photoA, imported.Id).Png;
+        if (!SolarShade.SkyPhotoMasking.MaskEdgeProbe.SameBinaryPixels(source.Png, importedPng, source.Result.Width, source.Result.Height) ||
+            window.ExportEnabledForTest)
+            throw new InvalidOperationException("PNG reimport changed the binary raster or skipped the explicit update.");
+        window.Calculate(); await Until(() => window.UpdateStateForTest == UpdateState.UpToDate, 90);
+        if (window.Completed!.Mask!.Variant?.Id != imported.Id)
+            throw new InvalidOperationException("Reimported mask did not reach the calculation.");
+        AppData.Write(Path.Combine(output, "mask-recovery-result.json"), new
+        {
+            Passed = true, SavedVariantId = id, DifferentSiteSameFilenameIsolated = true,
+            ExactPngExportBeforeUpdate = true, RecoveredWithoutCalculation = true,
+            MatchingCalculationRestored = true, BinaryReimportUnchanged = true,
+            source.Result.Width, source.Result.Height, WhiteIsSkyBlackIsObstruction = true
+        });
+    }
     private static void Capture(FrameworkElement window, string path, double scale = 1)
     {
         window.UpdateLayout();

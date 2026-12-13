@@ -239,7 +239,8 @@ public sealed class ImportedMaskTests
             Assert.Equal(dormant.Id, Assert.Single(ManualMaskStore.List(digest)).Id);
             window.Irradiance.SelectSkyPhotoForTest(replacement); await window.InputsSettled;
             Assert.Equal(AppData.FileKey(replacement), AppData.ReadSettings()!.ActiveSkyPhoto!.Content);
-            Assert.Empty(ManualMaskStore.List(digest)); Assert.False(File.Exists(mask));
+            Assert.Single(ManualMaskStore.List(digest)); Assert.False(File.Exists(mask));
+            Assert.Equal(dormant.Id, ManualMaskStore.Load(moved, dormant.Id).Variant.Id);
             Assert.Equal(digest, AppData.FileKey(moved));
         }
         finally { window.Close(); await window.InputsSettled; }
@@ -282,6 +283,8 @@ public sealed class ImportedMaskTests
             window.Calculate(); await Until(() => !window.UpdatingForTest);
             string png = Path.Combine(fixture.Debug, "02-sky-mask", "sky-mask.png");
             string oldMask = AppData.FileKey(png);
+            string archivedPhoto = Path.Combine(fixture.Root, "archived-photo.png");
+            File.Copy(photo, archivedPhoto);
             File.WriteAllText(photo, "partial photo");
             await window.RecheckSourcesAsync(); await window.InputsSettled;
             window.Calculate(); await window.InputsSettled;
@@ -292,7 +295,8 @@ public sealed class ImportedMaskTests
             using (var image = new Mat(303, 201, MatType.CV_8UC3, Scalar.Green)) Cv2.ImWrite(photo, image);
             await window.RecheckSourcesAsync(); await window.InputsSettled;
             Assert.Equal(AppData.FileKey(photo), AppData.ReadSettings()!.ActiveSkyPhoto!.Content);
-            Assert.Empty(ManualMaskStore.List(old.PhotoSha256));
+            Assert.Single(ManualMaskStore.List(old.PhotoSha256));
+            Assert.Equal(old.Id, ManualMaskStore.Load(archivedPhoto, old.Id).Variant.Id);
             Assert.False(File.Exists(png));
         }
         finally { window.Close(); await window.InputsSettled; }
@@ -313,7 +317,10 @@ public sealed class ImportedMaskTests
                 var variant = window.Irradiance.ImportMaskForTest(WriteMask(fixture, "original"), "Original");
                 outgoing = variant.PhotoSha256;
                 await window.InputsSettled;
-                using var hold = File.OpenRead(ManualMaskStore.VariantPngPath(outgoing, variant.Id));
+                window.Calculate(); await Until(() => !window.UpdatingForTest);
+                string generated = Path.Combine(fixture.Debug, "02-sky-mask", "sky-mask.png");
+                Assert.True(File.Exists(generated));
+                using var hold = File.OpenRead(generated);
                 window.Irradiance.SelectSkyPhotoForTest(replacement);
                 await window.InputsSettled;
                 Assert.Equal(UpdateState.Failed, window.UpdateStateForTest);
@@ -329,7 +336,8 @@ public sealed class ImportedMaskTests
         {
             await restarted.InputsSettled;
             Assert.Equal(AppData.FileKey(replacement), AppData.ReadSettings()!.ActiveSkyPhoto!.Content);
-            Assert.Empty(ManualMaskStore.List(outgoing));
+            var retained = Assert.Single(ManualMaskStore.List(outgoing));
+            Assert.Equal(retained.PngSha256, ManualMaskStore.Load(fixture.Settings.SkyImage, retained.Id).Variant.PngSha256);
             Assert.Null(restarted.Completed);
             Assert.True(File.Exists(fixture.Settings.SkyImage));
         }
@@ -337,18 +345,19 @@ public sealed class ImportedMaskTests
     });
 
     [Fact]
-    public void SwitchingPhotoDiscardsItsVariantsButRestartingTheActivePhotoKeepsItsImport() => Sta(async () =>
+    public void SwitchingPhotosRetainsEachImportAndRecoversTheRememberedSelection() => Sta(async () =>
     {
         using var fixture = new Fixture(); string path = WriteMask(fixture, "saved-import");
         string otherPhoto = Path.Combine(fixture.Root, "other-photo.png");
         using (var image = new Mat(303, 201, MatType.CV_8UC3, new Scalar(130, 95, 45))) Cv2.ImWrite(otherPhoto, image);
-        string secondId;
+        string firstId, secondId;
         using (var service = new AppServices(fixture.Debug))
         {
             var window = new MainWindow(applicationServices: service, loadExampleOnFirstRun: false);
             try
             {
                 var first = window.Irradiance.ImportMaskForTest(path, "First photo");
+                firstId = first.Id;
                 string emptyFolder = Directory.CreateDirectory(Path.Combine(fixture.Root, "empty")).FullName;
                 window.Irradiance.BrowseSkyFolder(emptyFolder);
                 Assert.Equal(fixture.Settings.SkyImage, window.IrradianceController.Settings.SkyImage);
@@ -360,7 +369,8 @@ public sealed class ImportedMaskTests
                 Assert.Single(ManualMaskStore.List(first.PhotoSha256));
                 window.Irradiance.SelectSkyPhotoForTest(otherPhoto); await window.InputsSettled;
                 Assert.Null(window.IrradianceController.Settings.SelectedMaskId);
-                Assert.Empty(ManualMaskStore.List(first.PhotoSha256));
+                Assert.Single(ManualMaskStore.List(first.PhotoSha256));
+                Assert.Equal(first.Id, ManualMaskStore.Load(fixture.Settings.SkyImage, first.Id).Variant.Id);
                 Assert.True(File.Exists(fixture.Settings.SkyImage));
                 Assert.True(File.Exists(path));
                 secondId = window.Irradiance.ImportMaskForTest(path, "Second photo").Id;
@@ -376,9 +386,13 @@ public sealed class ImportedMaskTests
             restarted.Calculate(); await Until(() => !restarted.UpdatingForTest);
             Assert.True(restarted.ExportEnabledForTest); Assert.True(restarted.Completed!.Mask!.Variant!.IsImported);
             restarted.Irradiance.SelectSkyPhotoForTest(fixture.Settings.SkyImage); await restarted.InputsSettled;
-            Assert.Null(restarted.IrradianceController.Settings.SelectedMaskId);
-            Assert.Empty(ManualMaskStore.List(ManualMaskStore.PhotoHash(otherPhoto)));
-            Assert.Empty(ManualMaskStore.List(ManualMaskStore.PhotoHash(fixture.Settings.SkyImage)));
+            Assert.Equal(firstId, restarted.IrradianceController.Settings.SelectedMaskId);
+            Assert.True(restarted.IrradianceController.Settings.MaskUpdatePending);
+            Assert.Null(restarted.Completed); Assert.False(restarted.ExportEnabledForTest);
+            Assert.Single(ManualMaskStore.List(ManualMaskStore.PhotoHash(otherPhoto)));
+            Assert.Single(ManualMaskStore.List(ManualMaskStore.PhotoHash(fixture.Settings.SkyImage)));
+            Assert.Equal(firstId, ManualMaskStore.Load(fixture.Settings.SkyImage, firstId).Variant.Id);
+            Assert.Equal(secondId, ManualMaskStore.Load(otherPhoto, secondId).Variant.Id);
         }
         finally { restarted.Close(); }
     });
