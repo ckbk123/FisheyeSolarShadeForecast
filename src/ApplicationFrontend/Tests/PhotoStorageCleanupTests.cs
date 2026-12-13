@@ -10,7 +10,7 @@ using static ManualUpdateTests;
 public sealed class PhotoStorageCleanupTests
 {
     [Fact]
-    public void ReplacingPhotoRemovesItsLegacyEditedRunAndAiCachesButKeepsOtherStudiesAndSharedBlobs() => Sta(async () =>
+    public void ReplacingPhotoRemovesItsLegacyRunAndAiCachesButKeepsSavedMasksOtherStudiesAndSharedBlobs() => Sta(async () =>
     {
         using var fixture = new Fixture(); using var service = new AppServices(fixture.Debug);
         var a = fixture.Settings;
@@ -62,7 +62,9 @@ public sealed class PhotoStorageCleanupTests
         await service.DiscardPhotoAsync(source, b, bHash);
         Assert.False(File.Exists(vaultPath)); Assert.True(File.Exists(privateNote));
         Assert.False(Directory.Exists(legacyAi)); Assert.Null(AppServices.LoadCachedAiMask(a));
-        Assert.Empty(ManualMaskStore.List(source.Content));
+        Assert.Equal(2, ManualMaskStore.List(source.Content).Count);
+        Assert.Equal(ai.Png, ManualMaskStore.Load(a.SkyImage, imported.Id).Png);
+        Assert.Equal(ai.Png, ManualMaskStore.Load(a.SkyImage, edit.Id).Png);
         Assert.True(File.Exists(importedFile)); Assert.True(File.Exists(a.SkyImage));
         Assert.True(AcceptedResultVault.Exists(b)); Assert.Equal(blackPng, AppServices.LoadCachedAiMask(b)!.Png);
         Assert.Equal(blackPng, ManualMaskStore.Load(b.SkyImage, bEdit.Id).Png);
@@ -132,11 +134,12 @@ public sealed class PhotoStorageCleanupTests
         var replacement = a with { SkyImage = path };
         await service.DiscardPhotoAsync(InputDependencies.Capture(a).Image, replacement, edit.PngSha256);
         Assert.Equal(ai.Png, File.ReadAllBytes(path));
-        Assert.Empty(ManualMaskStore.List(ai.PhotoSha256));
+        Assert.Single(ManualMaskStore.List(ai.PhotoSha256));
+        Assert.Equal(ai.Png, ManualMaskStore.Load(a.SkyImage, edit.Id).Png);
     });
 
     [Fact]
-    public void ReplacementNeedsTheVerifiedNewBytesAndCanRetryALockedOutgoingEdit() => Sta(async () =>
+    public void ReplacementNeedsTheVerifiedNewBytesAndKeepsALockedSavedEdit() => Sta(async () =>
     {
         using var fixture = new Fixture(); using var service = new AppServices(fixture.Debug);
         var a = fixture.Settings; var original = InputDependencies.Capture(a).Image;
@@ -152,10 +155,11 @@ public sealed class PhotoStorageCleanupTests
         Assert.Single(ManualMaskStore.List(original.Content));
         string replacementHash = AppData.FileKey(inputCopy);
         using (File.Open(ManualMaskStore.VariantPngPath(original.Content, edit.Id), FileMode.Open, FileAccess.Read, FileShare.Read))
-            await Assert.ThrowsAsync<IOException>(() => service.DiscardPhotoAsync(original, b, replacementHash));
+            await service.DiscardPhotoAsync(original, b, replacementHash);
         Assert.Single(ManualMaskStore.List(original.Content));
+        Assert.Equal(ai.Png, ManualMaskStore.Load(a.SkyImage, edit.Id).Png);
         await service.DiscardPhotoAsync(original, b, replacementHash);
-        Assert.Empty(ManualMaskStore.List(original.Content));
+        Assert.Single(ManualMaskStore.List(original.Content));
         Assert.Equal(replacementHash, AppData.FileKey(inputCopy));
     });
 }

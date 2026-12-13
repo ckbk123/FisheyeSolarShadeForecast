@@ -6,6 +6,8 @@ Project agents should follow the [contribution and delivery guide](AGENTS.md).
 
 ## Current application — 13 December 2026
 
+**Preview 0.3.24** adds **Export mask PNG** for the saved selection, including before calculating. Saved edits and imported masks stay bound to their exact photo and return in **Mask for calculation** when that photo is reopened. Switching sites still clears generated results; click **Update results** to apply a recovered mask. **Remove mask** deletes only the selected mask.
+
 **Preview 0.3.23** adds separate photo coverage controls in **Refine edge**. Adjust the disk center and radius in oriented image pixels while retaining the fitted optical center and full FOV. The saved disk belongs to the active photo; **Use automatic disk** restores the existing default. Imported masks keep their full pixels, while missing AI crop coverage remains unknown.
 
 **Preview 0.3.22** renames the study cleanup button to **Clear studies**. Hover for an explanation, then click to see storage use and confirm deletion of saved results.

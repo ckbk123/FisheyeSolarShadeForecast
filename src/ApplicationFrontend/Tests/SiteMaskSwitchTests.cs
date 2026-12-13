@@ -87,7 +87,8 @@ public sealed class SiteMaskSwitchTests
             await window.InputsSettled; await Until(() => !window.UpdatingForTest);
             string debugMask = Path.Combine(fixture.Debug, "02-sky-mask", "sky-mask.png");
             Assert.Null(window.Completed); Assert.False(viewport.HasImage); Assert.False(File.Exists(debugMask));
-            Assert.False(window.ExportEnabledForTest); Assert.Empty(ManualMaskStore.List(a.PhotoSha256));
+            Assert.False(window.ExportEnabledForTest); Assert.Single(ManualMaskStore.List(a.PhotoSha256));
+            Assert.Equal(a.PngSha256, ManualMaskStore.Load(fixture.Settings.SkyImage, a.Id).Variant.PngSha256);
 
             using (var white = new Mat(303, 201, MatType.CV_8UC1, Scalar.White)) Cv2.ImWrite(source, white);
             var b = window.Irradiance.ImportMaskForTest(source, "Site B");
@@ -185,7 +186,9 @@ public sealed class SiteMaskSwitchTests
             Assert.False(File.Exists(maskPath));
             Assert.False(File.Exists(savedBattery));
             Assert.Equal("Preserve alongside PV outputs.", File.ReadAllText(pvNote));
-            Assert.Empty(ManualMaskStore.List(imported.PhotoSha256));
+            Assert.Equal(2, ManualMaskStore.List(imported.PhotoSha256).Count);
+            Assert.Equal(imported.Id, ManualMaskStore.Load(first.SkyImage, imported.Id).Variant.Id);
+            Assert.Equal(firstEdit, ManualMaskStore.Load(first.SkyImage, edited.Id).Png);
             var currentCache = new CurrentValueCache(fixture.Debug);
             foreach (string stage in new[] { "cardinals", "sun-path", "shading" })
                 Assert.False(File.Exists(currentCache.PathFor(stage)));
