@@ -16,12 +16,11 @@ public sealed class SkyPhotoFieldOfViewTests
             "Synthetic", "Explicit test coverage.");
 
     [Fact]
-    public void FullFovIsTwiceTheValidatedHalfAngleAndUnmaskedCoverageIsUnconfirmed()
+    public void FullFovIsTwiceTheValidatedHalfAngleWithoutRequiringAMask()
     {
-        var view = SkyPhotoFieldOfView.Describe(Profile(70), 201, 303, null);
-        Assert.Equal(140, view.CalibratedFullDegrees); Assert.Null(view.CircularFullDegrees);
+        var view = SkyPhotoFieldOfView.Describe(Profile(70), 201, 303);
+        Assert.Equal(140, view.CalibratedFullDegrees); Assert.Equal(140, view.CircularFullDegrees!.Value, 8);
         Assert.Contains("140° full (70° half-angle)", view.Text);
-        Assert.Contains("coverage unconfirmed", view.Text);
         Assert.Null(view.StampLabel);
     }
 
@@ -29,10 +28,10 @@ public sealed class SkyPhotoFieldOfViewTests
     public void OnlyActualFailuresOrRejectedSelectedProfilesHaveAStamp()
     {
         var settings = new UserSettings();
-        Assert.Null(SkyPhotoFieldOfView.Load(settings, 201, 303, null).StampLabel);
+        Assert.Null(SkyPhotoFieldOfView.Load(settings, 201, 303).StampLabel);
         settings.ProfilePath = "missing-test-profile.json";
-        Assert.Null(SkyPhotoFieldOfView.Load(settings, 0, 0, null).StampLabel);
-        Assert.Equal(CalibrationStamp.UnusableLabel, SkyPhotoFieldOfView.Load(settings, 201, 303, null).StampLabel);
+        Assert.Null(SkyPhotoFieldOfView.Load(settings, 0, 0).StampLabel);
+        Assert.Equal(CalibrationStamp.UnusableLabel, SkyPhotoFieldOfView.Load(settings, 201, 303).StampLabel);
         var failed = SkyPhotoFieldOfView.CalibrationFailed("No complete checkerboards found.");
         Assert.Equal(CalibrationStamp.FailureLabel, failed.StampLabel);
         Assert.Equal("Calibration failed", failed.Text);
@@ -40,13 +39,12 @@ public sealed class SkyPhotoFieldOfViewTests
     }
 
     [Theory]
-    [InlineData(100, 151, 95, 95)] // centered lens disk limits coverage
-    [InlineData(110, 151, 95, 85)] // disk offset limits the complete cone
-    [InlineData(100, 151, 120, 100)] // image edges limit coverage
-    [InlineData(210, 151, 95, 0)] // optical axis outside the disk
-    public void UsableCircularFovHonorsTheActualDiskAndImageEdges(double x, double y, double radius, double expectedRadius)
+    [InlineData(100, 151, 100)]
+    [InlineData(110, 151, 90)]
+    [InlineData(105, 60, 60)]
+    public void UsableCircularFovHonorsTheOpticalCenterAndImageEdges(double x, double y, double expectedRadius)
     {
-        var view = SkyPhotoFieldOfView.Describe(Profile(), 201, 303, new(x, y, radius));
+        var view = SkyPhotoFieldOfView.Describe(Profile(principal: [x, y]), 201, 303);
         Assert.Equal(180, view.CalibratedFullDegrees);
         Assert.Equal(2 * expectedRadius / 70 * 180 / Math.PI, view.CircularFullDegrees!.Value, 8);
     }
@@ -54,16 +52,16 @@ public sealed class SkyPhotoFieldOfViewTests
     [Fact]
     public void UsableFovCannotExceedTheCalibratedAngleAndInvalidProjectionIsRejected()
     {
-        Assert.Equal(120, SkyPhotoFieldOfView.Describe(Profile(60), 201, 303, new(100, 151, 120)).CircularFullDegrees!.Value, 8);
-        Assert.Throws<InvalidDataException>(() => SkyPhotoFieldOfView.Describe(Profile(), 200, 303, null));
-        Assert.Throws<ArgumentException>(() => SkyPhotoFieldOfView.Describe(Profile(polynomial: [1, 70]), 201, 303, null));
+        Assert.Equal(120, SkyPhotoFieldOfView.Describe(Profile(60), 201, 303).CircularFullDegrees!.Value, 8);
+        Assert.Throws<InvalidDataException>(() => SkyPhotoFieldOfView.Describe(Profile(), 200, 303));
+        Assert.Throws<ArgumentException>(() => SkyPhotoFieldOfView.Describe(Profile(polynomial: [1, 70]), 201, 303));
     }
 
     [Fact]
     public void CalibratedRingUsesTheProfilePolynomialAndNativePixelCenters()
     {
         var profile = Profile(66.43, [99.25, 153.75], [0, 24, 5]);
-        var view = SkyPhotoFieldOfView.Describe(profile, 201, 303, new(100, 151, 95));
+        var view = SkyPhotoFieldOfView.Describe(profile, 201, 303);
         double theta = 66.43 * Math.PI / 180;
         double radius = 24 * theta + 5 * theta * theta;
         var ring = Assert.IsType<System.Windows.Media.EllipseGeometry>(view.CalibratedOutline);
@@ -75,26 +73,21 @@ public sealed class SkyPhotoFieldOfViewTests
         Assert.Equal(132.86, view.CircularFullDegrees!.Value, 10);
         Assert.Equal(132.86, view.CalibratedFullDegrees!.Value, 10);
 
-        var unconfirmed = SkyPhotoFieldOfView.Describe(profile, 201, 303, null);
-        Assert.Equal(ring.Bounds, unconfirmed.CalibratedOutline!.Bounds);
-        Assert.Null(unconfirmed.UsableOutline);
-        Assert.Null(unconfirmed.CircularFullDegrees);
-        Assert.Contains("unconfirmed", unconfirmed.OutlineLabel);
         Assert.Null(SkyPhotoFieldOfView.Unavailable("No compatible photo").CalibratedOutline);
 
-        var cropped = SkyPhotoFieldOfView.Describe(Profile(90, polynomial: [0, 200]), 201, 303, null);
+        var cropped = SkyPhotoFieldOfView.Describe(Profile(90, polynomial: [0, 200]), 201, 303);
         Assert.Contains("calibrated edge outside photo", cropped.Text);
-        Assert.Null(cropped.UsableOutline);
+        Assert.NotNull(cropped.UsableOutline);
     }
 
     [Fact]
     public void UsableFootprintMatchesTheShadingProjectionAcrossCroppedAndOffsetEdges()
     {
-        // The calibrated circle reaches the image edges; the offset disk clips its left side.
+        // The optical circle extends beyond the image rectangle.
         var profile = Profile(90, [99.5, 151.25], [0, 80]);
-        var disk = new ImageDisk(145, 141, 115);
+        var disk = ImageDisk.FromFieldOfView(profile.Calibration);
         var projection = new CalibratedSkyProjection(profile.Calibration, imageDisk: disk);
-        var view = SkyPhotoFieldOfView.Describe(profile, 201, 303, disk);
+        var view = SkyPhotoFieldOfView.Describe(profile, 201, 303);
         var usable = view.UsableOutline!;
         Assert.True(usable.IsFrozen);
         Assert.Contains("clipped", view.OutlineLabel);
@@ -112,11 +105,6 @@ public sealed class SkyPhotoFieldOfViewTests
                 else rejected++;
             }
         Assert.True(accepted > 0 && rejected > 0);
-
-        var disjoint = SkyPhotoFieldOfView.Describe(profile, 201, 303, new(450, 151, 20));
-        Assert.True(disjoint.UsableOutline!.IsEmpty());
-        Assert.Contains("no usable area", disjoint.OutlineLabel);
-        Assert.Equal(0, disjoint.CircularFullDegrees!.Value);
     }
 
     [Fact]

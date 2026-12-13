@@ -18,6 +18,9 @@ public sealed record MaskAsset(byte[] OriginalPreview, byte[] MaskPreview, SkyMa
     public LensDisk Disk => Result.Disk;
     public string AiAncestorSha256 => Variant?.AiAncestorSha256 ?? Convert.ToHexString(SHA256.HashData(Png));
 
+    // Import supplies the whole raster. For AI masks only the classifier input and output define observed pixels.
+    public bool IsClassifiedPixel(int x, int y) => MaskEdgeProbe.IsObservedPixel(x, y, null, Result.Crop, Result.InputSize);
+
     public AppliedMaskEdge SuggestEdge(CalibrationResult measured, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
@@ -28,7 +31,7 @@ public sealed record MaskAsset(byte[] OriginalPreview, byte[] MaskPreview, SkyMa
         bool ai = Variant?.IsImported != true;
         var scan = MaskEdgeProbe.AnalyzeTo180(Png, measured.ImageWidth, measured.ImageHeight,
             measured.PrincipalPoint[0], measured.PrincipalPoint[1], measured.IncidentAngleToRadiusPolynomial,
-            measured.MaximumIncidentAngleDegrees, Disk, ai ? Result.Crop : null, ct, ai ? Result.InputSize : 0);
+            measured.MaximumIncidentAngleDegrees, null, ai ? Result.Crop : null, ct, ai ? Result.InputSize : 0);
         var proposal = scan.Proposal;
         var edge = new AppliedMaskEdge(scan.CalibratedFullDegrees, proposal.EstimatedLimitFullDegrees ?? scan.CalibratedFullDegrees,
             proposal.EstimatedLimitFullDegrees.HasValue ? proposal.BlackPercent : null, proposal.RadiusPixels.HasValue, proposal.Explanation);
@@ -70,7 +73,7 @@ public sealed class AppServices : IIrradianceService
 {
     internal const string MaskCacheSchema = "mask-orchestration-v2";
     // Bump the orchestration schema when scientific sequencing changes. UI/PV builds must not evict upstream caches.
-    internal static string SoftwareFingerprint => AppData.Key(new { Schema = "irradiance-orchestration-v3", Libraries = new[] { typeof(CalibrationWorkflow), typeof(CameraProfileFiles),
+    internal static string SoftwareFingerprint => AppData.Key(new { Schema = "irradiance-orchestration-v4", Libraries = new[] { typeof(CalibrationWorkflow), typeof(CameraProfileFiles),
         typeof(IrradianceClient), typeof(TranspositionModule), typeof(SolarPositionModule), typeof(ShadingCorrectionModule), typeof(SkyPhotoMasker) }.Select(AppData.LibraryVersion).ToArray() });
     public static readonly SemaphoreSlim NativeGate = new(1, 1);
     private readonly SemaphoreSlim evaluationGate = new(1, 1);
@@ -318,12 +321,10 @@ public sealed class AppServices : IIrradianceService
             SunPathOverlayResult? activeSunPath = null;
             if (activeMask != null && activeProfile != null)
             {
-                var coverageDisk = PhotoCoverageDisk.Resolve(s, activeMask.Disk, activeMask.Result.Width, activeMask.Result.Height, activeMask.PhotoSha256);
                 string nextSunPath = AppData.Key(new { Solar = nextGeometry, profileKey,
-                    activeMask.Result.Width, activeMask.Result.Height, activeMask.Disk,
+                    activeMask.Result.Width, activeMask.Result.Height,
                     s.BottomAzimuth, s.CameraTilt, s.CameraRoll, s.Zone,
                     Library = AppData.LibraryVersion(typeof(SunPathOverlayGenerator)) });
-                if (s.ManualCoverageDisk != null) nextSunPath = AppData.Key(new { Source = nextSunPath, CoverageDisk = coverageDisk });
                 if (sunPath == null || sunPathKey != nextSunPath)
                 { sunPath = await Task.Run(() => Values.Read<SunPathOverlayResult>("sun-path", nextSunPath), ct); sunPathKey = nextSunPath; }
                 bool reused = sunPath != null && sunPathKey == nextSunPath;
@@ -334,7 +335,7 @@ public sealed class AppServices : IIrradianceService
                     var next = await Task.Run(() => SunPathOverlayGenerator.Generate(geometry!,
                         new CalibratedSkyProjection(activeProfile.Calibration,
                             EquipmentOrientation.ToCameraPose(s),
-                            coverageDisk), zone, ct: ct), ct);
+                            ImageDisk.FromFieldOfView(activeProfile.Calibration)), zone, ct: ct), ct);
                     ct.ThrowIfCancellationRequested(); sunPath = next; sunPathKey = nextSunPath; SunPathGenerationCount++;
                     await Task.Run(() => Values.Write("sun-path", nextSunPath, next), ct);
                 }
@@ -351,22 +352,20 @@ public sealed class AppServices : IIrradianceService
 
             if (activeMask != null && activeProfile != null)
             {
-                var coverageDisk = PhotoCoverageDisk.Resolve(s, activeMask.Disk, activeMask.Result.Width, activeMask.Result.Height, activeMask.PhotoSha256);
                 string nextScene = AppData.Key(new { maskKey, profileKey, s.BottomAzimuth, s.CameraTilt, s.CameraRoll,
                     Library = AppData.LibraryVersion(typeof(PanelSkyScene)) });
-                if (s.ManualCoverageDisk != null) nextScene = AppData.Key(new { Source = nextScene, CoverageDisk = coverageDisk });
                 debug.RecordInput("camera-scene", new { Fingerprint = nextScene });
                 if (scene == null || sceneKey != nextScene)
                 {
                     progress("Preparing panel visibility");
                     var next = await Task.Run(() => new PanelSkyScene(SkyShadingModule.DecodeMask(activeMask.Png), activeProfile.Calibration,
                         EquipmentOrientation.ToCameraPose(s),
-                        coverageDisk,
+                        ImageDisk.FromFieldOfView(activeProfile.Calibration),
                         isObservedExtensionPixel: activeProfile.Calibration.LinearExtensionStartDegrees.HasValue && activeMask.Variant?.IsImported != true
-                            ? (x, y) => MaskEdgeProbe.IsObservedPixel(x, y, activeMask.Disk, activeMask.Result.Crop, activeMask.Result.InputSize)
+                            ? activeMask.IsClassifiedPixel
                             : null,
-                        isObservedPixel: s.ManualCoverageDisk != null && activeMask.Variant?.IsImported != true
-                            ? (x, y) => MaskEdgeProbe.IsObservedPixel(x, y, activeMask.Disk, activeMask.Result.Crop, activeMask.Result.InputSize)
+                        isObservedPixel: activeMask.Variant?.IsImported != true
+                            ? activeMask.IsClassifiedPixel
                             : null), ct);
                     ct.ThrowIfCancellationRequested(); scene = next; sceneKey = nextScene;
                 }
@@ -507,7 +506,7 @@ public sealed class AppServices : IIrradianceService
                     {
                         pixelConvention = activeMask.Variant.Source == "Imported"
                             ? "255 = open sky; 0 = obstruction. Imported mask pixels cover the full oriented image. Projection uses the study field of view."
-                            : "255 = open sky; 0 = obstruction. Edits cover the full oriented image. Projection is limited by the active angular range, lens disk and image. In an AI-derived extension, only the nearest classified pixel is observed. Inside calibration the mask is sampled bilinearly.";
+                            : "255 = open sky; 0 = obstruction. Edits cover the full oriented image. Projection uses the optical FOV and image bounds. Pixels outside the AI classifier crop remain unknown on AI-derived masks.";
                         string detailsPath = Path.Combine(directory, "mask-details.json");
                         var details = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(detailsPath))!.AsObject();
                         details["PixelConvention"] = pixelConvention;
@@ -557,12 +556,10 @@ public sealed class AppServices : IIrradianceService
             CardinalDirectionOverlayResult? activeCardinals = null;
             if (activeMask != null && activeProfile != null)
             {
-                var coverageDisk = PhotoCoverageDisk.Resolve(s, activeMask.Disk, activeMask.Result.Width, activeMask.Result.Height, activeMask.PhotoSha256);
                 string nextCardinal = AppData.Key(new { Image = AppData.FileKey(s.SkyImage), profileKey,
-                    activeMask.Result.Width, activeMask.Result.Height, activeMask.Disk,
+                    activeMask.Result.Width, activeMask.Result.Height,
                     s.BottomAzimuth, s.CameraTilt, s.CameraRoll,
                     Library = AppData.LibraryVersion(typeof(CardinalDirectionOverlayGenerator)) });
-                if (s.ManualCoverageDisk != null) nextCardinal = AppData.Key(new { Source = nextCardinal, CoverageDisk = coverageDisk });
                 if (cardinals == null || cardinalKey != nextCardinal)
                 { cardinals = await Task.Run(() => Values.Read<CardinalDirectionOverlayResult>("cardinals", nextCardinal), ct); cardinalKey = nextCardinal; }
                 bool reused = cardinals != null && cardinalKey == nextCardinal;
@@ -574,7 +571,7 @@ public sealed class AppServices : IIrradianceService
                     var next = await Task.Run(() => CardinalDirectionOverlayGenerator.Generate(
                         new CalibratedSkyProjection(activeProfile.Calibration,
                             EquipmentOrientation.ToCameraPose(s),
-                            coverageDisk), ct: ct), ct);
+                            ImageDisk.FromFieldOfView(activeProfile.Calibration)), ct: ct), ct);
                     ct.ThrowIfCancellationRequested(); cardinals = next; cardinalKey = nextCardinal; CardinalGenerationCount++;
                     await Task.Run(() => Values.Write("cardinals", nextCardinal, next), ct);
                 }

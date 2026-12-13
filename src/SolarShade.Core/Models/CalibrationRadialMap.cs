@@ -62,7 +62,7 @@ public sealed class CalibrationRadialMap
         return effective with { OriginalMaximumIncidentAngleDegrees = measured.MaximumIncidentAngleDegrees };
     }
 
-    /// <summary>Constructs a separate effective profile. An independent image disk still limits pixel coverage.</summary>
+    /// <summary>Constructs a separate effective profile using the measured radial slope at the join.</summary>
     public static CalibrationResult ExtendTo(CalibrationResult measured, double maximumHalfAngleDegrees)
     {
         if (maximumHalfAngleDegrees == measured.MaximumIncidentAngleDegrees) return measured;

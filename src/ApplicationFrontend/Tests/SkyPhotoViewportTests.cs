@@ -62,7 +62,7 @@ public sealed class SkyPhotoViewportTests
     public void GreenCalibrationLineStaysOnTheProjectedPixelsAtReadableWidthWhileZoomed() => ManualUpdateTests.Sta(() =>
     {
         using var fixture = new ManualUpdateTests.Fixture();
-        var view = SkyPhotoFieldOfView.Load(fixture.Settings, 201, 303, null);
+        var view = SkyPhotoFieldOfView.Load(fixture.Settings, 201, 303);
         var circle = Assert.IsType<EllipseGeometry>(view.CalibratedOutline);
         var viewport = new SkyPhotoViewport { Width = 201, Height = 303 };
         viewport.SetPhoto(Bitmap(201, 303), 201, 303, "");
@@ -103,7 +103,7 @@ public sealed class SkyPhotoViewportTests
         using var stream = new MemoryStream();
         encoder.Save(stream);
         byte[] png = stream.ToArray();
-        var editor = new MaskEditorWindow(new(png, png, 49.5, 99.5, 50, "Test mask", (_, _) => true)
+        var editor = new MaskEditorWindow(new(png, png, "Test mask", (_, _) => true)
         {
             EdgeOutline = viewport.EdgeOutline, FieldOfViewLabel = "Edge"
         }) { Width = 780, Height = 500, ShowActivated = false };
@@ -178,11 +178,11 @@ public sealed class SkyPhotoViewportTests
         viewport.ZoomAt(new Point(100, 50), 4);
         viewport.PanBy(new Vector(1000, 1000));
         StampCoversVisiblePhoto();
-        var mismatched = SkyPhotoFieldOfView.Load(fixture.Settings, 303, 201, null);
+        var mismatched = SkyPhotoFieldOfView.Load(fixture.Settings, 303, 201);
         viewport.SetFieldOfView(mismatched);
         Assert.Equal("PROFILE UNUSABLE", AutomationProperties.GetName(stamp));
         Assert.Contains("dimensions", AutomationProperties.GetHelpText(stamp));
-        viewport.SetFieldOfView(SkyPhotoFieldOfView.Load(fixture.Settings, 201, 303, null));
+        viewport.SetFieldOfView(SkyPhotoFieldOfView.Load(fixture.Settings, 201, 303));
         Assert.Equal(Visibility.Collapsed, stamp.Visibility);
         Assert.NotNull(viewport.EdgeOutline);
         viewport.SetFieldOfView(mismatched);

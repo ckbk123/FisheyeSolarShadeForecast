@@ -37,6 +37,7 @@ public sealed class MaskEdgeWindowTests
             var dialog = await Open();
             Assert.Empty(Tree(dialog).OfType<RadioButton>()); Assert.Empty(Tree(dialog).OfType<ComboBox>());
             var edit = Find<TextBox>(dialog, "ApparentFullFovDegrees");
+            Assert.Same(edit, Assert.Single(Tree(dialog).OfType<TextBox>()));
             var slider = Find<Slider>(dialog, "ApparentFovSlider");
             Assert.Equal(270, slider.Maximum); Assert.Equal(suggestion.EffectiveFullDegrees, slider.Value);
             var save = Find<Button>(dialog, "SaveRefinedEdge");
@@ -101,7 +102,7 @@ public sealed class MaskEdgeWindowTests
         using var fixture = new Fixture();
         Setup120DegreeProfile(fixture);
         var settings = fixture.Settings;
-        var measured = SkyPhotoFieldOfView.Load(settings, 201, 303, null);
+        var measured = SkyPhotoFieldOfView.Load(settings, 201, 303);
         var asset = AppServices.LoadCachedAiMask(settings)!;
         var pending = new TaskCompletionSource<MaskAsset>();
         CancellationToken observed = default;
@@ -112,7 +113,7 @@ public sealed class MaskEdgeWindowTests
         {
             var dialog = new MaskEdgeWindow(owner, settings.SkyImage, IrradianceWorkspace.Bitmap(asset.OriginalPreview),
                 null, measured, Task.FromResult<AppliedMaskEdge?>(null), ct => { observed = ct; return pending.Task; },
-                null, (value, _) => saved = value);
+                null, value => saved = value);
             dialog.SetStudyEditable(true); dialog.Show(); await Until(() => dialog.IsLoaded);
             try
             {
@@ -145,11 +146,11 @@ public sealed class MaskEdgeWindowTests
         try
         {
             var pending = new TaskCompletionSource<MaskAsset>(TaskCreationOptions.RunContinuationsAsynchronously);
-            var measured = SkyPhotoFieldOfView.Load(settings, 201, 303, null);
+            var measured = SkyPhotoFieldOfView.Load(settings, 201, 303);
             double? saved = null;
             var dialog = new MaskEdgeWindow(owner, settings.SkyImage, IrradianceWorkspace.Bitmap(asset.OriginalPreview),
                 null, measured, Task.FromResult<AppliedMaskEdge?>(null), ct => pending.Task.WaitAsync(ct),
-                null, (value, _) => saved = value);
+                null, value => saved = value);
             dialog.SetStudyEditable(true); dialog.Show(); await Until(() => dialog.IsLoaded);
             var analysis = dialog.Analysis;
             Assert.False(analysis.IsCompleted);

@@ -119,7 +119,7 @@ public static class MaskEdgeProbe
             int x = (int)Math.Round(cx + radius * cos), y = (int)Math.Round(cy + radius * sin);
             bool dark = origin[(long)y * stride + x] == 0;
             if (dark) black++;
-            // Mask import clips the native disk. AI also clips its cropped input and its
+            // Imported masks cover the full raster. AI masks are limited by the input crop and
             // lower-resolution output circle, then restores it with nearest-neighbour sampling.
             if (!IsObservedPixel(x, y, disk, crop, inputSize)) unknown++;
             else if (dark) observedBlack++;

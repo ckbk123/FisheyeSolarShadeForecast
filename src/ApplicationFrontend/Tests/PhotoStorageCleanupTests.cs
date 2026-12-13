@@ -52,6 +52,15 @@ public sealed class PhotoStorageCleanupTests
         var run = JsonNode.Parse(File.ReadAllText(runPath))!;
         run["Inputs"]!["sky-mask"]!.AsObject().Remove("PhotoSha256");
         run["Stages"]!["02-sky-mask"]!["LibraryVersion"] = oldLibrary;
+        // Reproduce the historical fingerprint too. Only the old grid depended on the mask's disk.
+        var geometry = edit.BaseMask;
+        string profileKey = run["Inputs"]!["camera-profile"]!["Fingerprint"]!.GetValue<string>();
+        run["Inputs"]!["cardinal-directions"]!["Fingerprint"] = AppData.Key(new
+        {
+            Image = source.Content, profileKey, geometry.Width, geometry.Height, geometry.Disk,
+            a.BottomAzimuth, a.CameraTilt, a.CameraRoll,
+            Library = run["Stages"]!["02-orientation"]!["LibraryVersion"]!.GetValue<string>()
+        });
         AppData.Write(runPath, run);
         var vault = JsonNode.Parse(File.ReadAllText(vaultPath))!;
         vault.AsObject().Remove("PhotoSha256"); vault["RunSha256"] = AppData.FileKey(runPath);

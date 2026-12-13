@@ -324,7 +324,7 @@ public sealed partial class IrradianceWorkspace : UserControl, IDisposable
         {
             bool maskChanged = SelectedMaskBelongsToAnotherPhoto(uiInputs.Image);
             if (maskChanged) { RestorePhotoMaskSelection(); RefreshMaskChoices(); }
-            if ((settings.VerifyRefinedEdge(uiInputs) | settings.VerifyCoverageDisk(uiInputs)) || maskChanged)
+            if (settings.VerifyRefinedEdge(uiInputs) || maskChanged)
             {
                 uiInputs = InputDependencies.Capture(settings, uiInputs, false);
                 SaveInputs();
@@ -649,8 +649,7 @@ public sealed partial class IrradianceWorkspace : UserControl, IDisposable
             if (original.Empty() || original.Width != source.Result.Width || original.Height != source.Result.Height)
                 throw new InvalidDataException("The selected photo no longer matches the displayed mask.");
             Cv2.ImEncode(".png", original, out byte[] orientedPhoto);
-            var editor = new MaskEditorWindow(new(orientedPhoto, source.Png, source.Disk.CenterX, source.Disk.CenterY,
-                source.Disk.Radius, "Edited " + DateTime.Now.ToString("dd MMM yyyy HH:mm"), (png, label) =>
+            var editor = new MaskEditorWindow(new(orientedPhoto, source.Png, "Edited " + DateTime.Now.ToString("dd MMM yyyy HH:mm"), (png, label) =>
                 {
                     if (revision != openingRevision || settings.SelectedMaskId != openingVariantId || ManualMaskStore.PhotoHash(path) != photoHash)
                         throw new IOException("The source photo or selected mask changed while the editor was open. Reopen the editor.");
@@ -764,7 +763,7 @@ public sealed partial class IrradianceWorkspace : UserControl, IDisposable
                     if (photoUnavailable) { photoUnavailable = false; RefreshInputState(); ShowSelectedMaskPreview(); }
                     var previousImage = uiInputs?.Image;
                     uiInputs = result.verified!;
-                    bool edgeChanged = settings.VerifyRefinedEdge(uiInputs) | settings.VerifyCoverageDisk(uiInputs);
+                    bool edgeChanged = settings.VerifyRefinedEdge(uiInputs);
                     bool replaced = previousImage is { HasDigest: true } && uiInputs.Image.HasDigest &&
                         string.Equals(previousImage.Path, uiInputs.Image.Path, StringComparison.OrdinalIgnoreCase) &&
                         previousImage.Content != uiInputs.Image.Content;
@@ -1110,11 +1109,9 @@ public sealed partial class IrradianceWorkspace : UserControl, IDisposable
     }
     private void RefreshFieldOfView()
     {
-        var disk = displayedAsset?.Disk;
         currentFieldOfView = settings.LastCalibrationFailure is { } failure && failure.Matches(settings)
             ? SkyPhotoFieldOfView.CalibrationFailed(failure.Reason)
-            : SkyPhotoFieldOfView.Load(settings, orientedPhotoWidth, orientedPhotoHeight,
-                disk == null ? settings.ManualCoverageDisk : PhotoCoverageDisk.Resolve(settings, disk, orientedPhotoWidth, orientedPhotoHeight));
+            : SkyPhotoFieldOfView.Load(settings, orientedPhotoWidth, orientedPhotoHeight);
         RefreshCalibrationOutcome();
         if (currentFieldOfView.StampLabel != null)
         {
@@ -1181,11 +1178,10 @@ public sealed partial class IrradianceWorkspace : UserControl, IDisposable
         }
     }
 
-    private void SaveRefinedEdge(double? full, ImageDisk? disk)
+    private void SaveRefinedEdge(double? full)
     {
-        if (!CanChangeMaskCoverage || settings.ApparentFullFovDegrees == full && settings.ManualCoverageDisk == disk) return;
+        if (!CanChangeMaskCoverage || settings.ApparentFullFovDegrees == full) return;
         settings.SetRefinedEdge(full, uiInputs);
-        settings.SetCoverageDisk(disk, uiInputs);
         Changed();
         RefreshEdgeDisplay();
     }
@@ -1227,13 +1223,6 @@ public sealed partial class IrradianceWorkspace : UserControl, IDisposable
                 help = proposalError ?? "Choose Refine edge to set a full field of view from the photo.";
             }
         }
-        skyViewport.SetCoverageDisk(null);
-        if (settings.ManualCoverageDisk is { } coverage)
-        {
-            skyViewport.SetCoverageDisk(coverage);
-            fieldOfViewInfo.Text += $" · Photo disk ({coverage.CenterX:0.##}, {coverage.CenterY:0.##}), r {coverage.RadiusPixels:0.##} px";
-            help += " Manual photo coverage; fitted optical center unchanged.";
-        }
         fieldOfViewInfo.Foreground = full.HasValue ? Brushes.DarkGreen : StudioTheme.Muted;
         StudioTheme.Help(fieldOfViewInfo, help + $" Measured calibration: {2 * measured.MaximumIncidentAngleDegrees:0.###}° full.");
     }
@@ -1246,7 +1235,7 @@ public sealed partial class IrradianceWorkspace : UserControl, IDisposable
         var study = settings with { };
         var sourceInputs = uiInputs;
         var dialog = new MaskEdgeWindow(owner, settings.SkyImage, Bitmap(displayedPhoto), displayedAsset, currentFieldOfView,
-            proposalWork, ct => services.PrepareEdgeMask(study, ct), settings.ApparentFullFovDegrees, SaveRefinedEdge, settings.ManualCoverageDisk);
+            proposalWork, ct => services.PrepareEdgeMask(study, ct), settings.ApparentFullFovDegrees, SaveRefinedEdge);
         dialog.SetStudyEditable(CanChangeMaskCoverage);
         maskEdgeWindow = dialog;
         dialog.Closed += (_, _) =>
@@ -1263,7 +1252,7 @@ public sealed partial class IrradianceWorkspace : UserControl, IDisposable
     }
     public static string OrientationInputKey(UserSettings s) => AppData.Key(new
     { s.SkyImage, s.ProfilePath, s.Model, s.Resolution, s.CenteredDisk, s.CoverageAngle, s.BottomAzimuth, s.CameraTilt, s.CameraRoll,
-        s.ApparentFullFovDegrees, s.ManualCoverageDisk, s.SelectedMaskId });
+        s.ApparentFullFovDegrees, s.SelectedMaskId });
     private void InvalidateOrientation(string message)
     {
         orientationRevision++;

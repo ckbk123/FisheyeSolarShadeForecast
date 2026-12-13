@@ -34,8 +34,14 @@ public sealed record CameraPose(double ImageTopAzimuthDegrees = 0, double TiltDe
     }
 }
 
-/// <summary>Actual imaged lens disk; may differ from calibrated principal point.</summary>
-public sealed record ImageDisk(double CenterX, double CenterY, double RadiusPixels);
+/// <summary>A circular footprint in oriented image pixels.</summary>
+public sealed record ImageDisk(double CenterX, double CenterY, double RadiusPixels)
+{
+    /// <summary>Use the same calibrated angle and radial map as the green study edge, including any tangent extension.</summary>
+    public static ImageDisk FromFieldOfView(CalibrationResult calibration) =>
+        new(calibration.PrincipalPoint[0], calibration.PrincipalPoint[1],
+            new CalibrationRadialMap(calibration).RadiusAt(calibration.MaximumIncidentAngleDegrees * Math.PI / 180));
+}
 public enum MissingCoveragePolicy { ReportUnknown, AssumeBlocked }
 public sealed record ShadingOptions
 {

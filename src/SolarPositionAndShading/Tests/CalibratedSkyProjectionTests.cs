@@ -9,6 +9,18 @@ public sealed class CalibratedSkyProjectionTests
         coverage, 250, null, 0, [], DateTimeOffset.UnixEpoch, "Synthetic equidistant lens");
 
     [Fact]
+    public void OpticalLimitIsInclusiveAtEveryAzimuthWithoutASecondPixelCutoff()
+    {
+        var lens = Profile(60);
+        var projection = new CalibratedSkyProjection(lens, imageDisk: ImageDisk.FromFieldOfView(lens));
+        for (int bearing = 0; bearing < 360; bearing++)
+        {
+            Assert.True(projection.TryProject(Direction.FromAngles(bearing, 60), out _, out _));
+            Assert.False(projection.TryProject(Direction.FromAngles(bearing, 60.0001), out _, out _));
+        }
+    }
+
+    [Fact]
     public void TheMeasuredProfileIsPreservedThroughTheJoinAndTheOuterGridFollowsTheTangent()
     {
         // This polynomial folds at 79.03°. Extending it directly to the horizon is invalid.
