@@ -103,4 +103,47 @@ public sealed class PanelVisibilityTests
             Assert.InRange(output.Diffuse.Coverage, .874, .876);
         }
     }
+
+    [Fact]
+    public void ExpandingTheCoverageDiskPreservesUnknownClassifierPaddingInsideTheMeasuredField()
+    {
+        const int size = 501;
+        var calibration = new CalibrationResult(2, CameraModelKind.OmniCalibIncidentAnglePolynomial,
+            size, size, [250, 250], [0, 500 / Math.PI], 90, 250, null, 0, [], DateTimeOffset.UnixEpoch, "Synthetic");
+        static bool Observed(int x, int y) => (x - 250) * (x - 250) + (y - 250) * (y - 250) <= 120 * 120;
+        var pixels = new byte[size * size];
+        for (int y = 0; y < size; y++)
+        for (int x = 0; x < size; x++)
+            pixels[y * size + x] = Observed(x, y) ? (byte)255 : (byte)0;
+        var mask = new SkyMask(size, size, pixels);
+        var expanded = new ImageDisk(250, 250, 250);
+        var normal = new Direction(0, 0, 1);
+        var inside = Direction.FromAngles(90, 30);
+        var padding = Direction.FromAngles(90, 60);
+        var legacy = new PanelSkyScene(mask, calibration, new(), expanded);
+        var guarded = new PanelSkyScene(mask, calibration, new(), expanded, isObservedPixel: Observed);
+        Assert.Equal(new FluxVisibility(1, 1), guarded.Disk(inside, normal));
+        Assert.Equal(new FluxVisibility(0, 1), legacy.Disk(padding, normal));
+        Assert.Equal(new FluxVisibility(0, 0), guarded.Disk(padding, normal));
+        Assert.InRange(guarded.Dome(normal).Known, .465, .473);
+        Assert.InRange(legacy.Dome(normal).Known, .999, 1);
+        Assert.InRange(guarded.Dome(normal).Known - guarded.Dome(normal).Visible, 0, .005);
+
+        var angles = new[] { new SolarAngles(90, 30), new SolarAngles(90, 60) };
+        var sequence = new SolarSequence(new(0, 0, 0), TimeSampling.Instant, angles.Select(a =>
+            new SolarRow(DateTimeOffset.UnixEpoch, 100, a, [a.Direction])).ToArray());
+        foreach (bool shortcut in new[] { true, false })
+        {
+            var module = new SkyShadingModule(mask, calibration, imageDisk: expanded,
+                options: new() { UseUniformRegionShortcut = shortcut, DiffuseSamples = 8192 }, isObservedPixel: Observed);
+            var result = module.Evaluate(sequence);
+            Assert.Equal(1, result.Rows[0].Direct.Coverage, 10);
+            Assert.Equal(0, result.Rows[1].Direct.Coverage);
+            Assert.Equal(0, result.Rows[1].Direct.ShadingLowerBound);
+            Assert.Equal(1, result.Rows[1].Direct.ShadingUpperBound);
+            Assert.InRange(result.Diffuse.Coverage, .465, .473);
+            Assert.True(result.Diffuse.ShadingUpperBound > .52);
+            Assert.True(result.Diffuse.ShadingLowerBound < .005);
+        }
+    }
 }

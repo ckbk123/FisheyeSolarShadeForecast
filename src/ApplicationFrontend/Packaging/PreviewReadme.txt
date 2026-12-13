@@ -1,4 +1,4 @@
-SOLARSHADE - COLLEAGUE EVALUATION PREVIEW 0.3.22
+SOLARSHADE - COLLEAGUE EVALUATION PREVIEW 0.3.23
 
 Windows x64. Extract this entire ZIP to a writable local folder, then open
 APPLICATION.exe. Keep Example, Data and Debug Data beside the application.
@@ -29,6 +29,9 @@ runs offline using Microsoft Edge WebView2. A standalone browser can also displa
    from Debug Data after Update results and before switching. Import mask accepts
    a mask image at the oriented photo dimensions
    without AI. Choose white or black for open sky, name the mask, then import it.
+   In Refine edge, orange dashes show the photo coverage disk. Adjust its center
+   and radius in image pixels independently of the green optical FOV. Use automatic
+   disk restores the default. Save, then Update results to apply the change.
 2. Click Update results. Open Study details beneath the graph for weather and run information.
    Use Edit mask at the top right of the mask preview to paint a new variant.
    The editor lets you paint across the whole photo and save those strokes.

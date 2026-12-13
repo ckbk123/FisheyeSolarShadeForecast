@@ -21,6 +21,7 @@ public sealed partial class IrradianceWorkspace
             string? prior = settings.SelectedMaskId == null ? null : settings.LastMaskByPhoto
                 .FirstOrDefault(pair => pair.Value == settings.SelectedMaskId).Key;
             if (!PhotoStorageCleanup.IsHash(prior)) prior = settings.ApparentFovSources?.PhotoSha256;
+            if (!PhotoStorageCleanup.IsHash(prior)) prior = settings.CoverageDiskPhotoSha256;
             if (!PhotoStorageCleanup.IsHash(prior)) prior = services.LastRecordedSkyPhoto(settings.SkyImage)?.Content;
             if (prior == null && !current.HasDigest) return false;
             settings.ActiveSkyPhoto = new(settings.SkyImage, prior ?? current.Content);
@@ -89,6 +90,7 @@ public sealed partial class IrradianceWorkspace
             next = services.PrepareInputs(next);
             next.ActiveSkyPhoto = previous;
             next.SetRefinedEdge(null);
+            next.SetCoverageDisk(null);
             next.LastMaskByPhoto = new(next.LastMaskByPhoto);
             next.LastMaskByPhoto.Remove(previous.Content);
             next.SelectedMaskId = null; next.NoMaskSelected = false;

@@ -13,6 +13,12 @@ namespace SolarShade.Desktop;
 internal sealed class SkyPhotoViewport : ImageViewport
 {
     private readonly FieldOfViewOverlay guide = new();
+    private readonly System.Windows.Shapes.Path coverageGuide = new()
+    {
+        Stroke = Brushes.Orange, StrokeThickness = 2, StrokeDashArray = new DoubleCollection { 6, 4 },
+        IsHitTestVisible = false
+    };
+    internal Geometry? CoverageOutline => coverageGuide.Data;
     private readonly CalibrationStamp stamp = new();
     internal ImageOverlayPreview Photo => Layers;
     internal bool HasNativePhoto { get; private set; }
@@ -25,6 +31,7 @@ internal sealed class SkyPhotoViewport : ImageViewport
     internal SkyPhotoViewport() : base(new ImageOverlayPreview(), "SkyPhotoViewport", "Sky photo with compass and field of view")
     {
         Plane.Children.Add(guide);
+        Plane.Children.Add(coverageGuide);
         AutomationProperties.SetAutomationId(stamp, "SkyCalibrationStamp");
         Children.Add(stamp);
     }
@@ -51,6 +58,7 @@ internal sealed class SkyPhotoViewport : ImageViewport
     internal void SetFieldOfView(SkyPhotoFieldOfView? view)
     {
         edgeCoordinates = null;
+        SetCoverageDisk(null);
         EdgeOutline = view?.CalibratedOutline;
         guide.SetEdge(EdgeOutline);
         var warning = HasImage ? view?.StampLabel : null;
@@ -77,6 +85,14 @@ internal sealed class SkyPhotoViewport : ImageViewport
         guide.SetEdge(circle);
     }
 
+    internal void SetCoverageDisk(SolarShade.Shading.ImageDisk? disk)
+    {
+        Geometry? outline = disk == null ? null : new EllipseGeometry(new Point(disk.CenterX + .5, disk.CenterY + .5),
+            disk.RadiusPixels, disk.RadiusPixels);
+        outline?.Freeze();
+        coverageGuide.Data = outline;
+    }
+
     private void SetPreviewHelp(string detail)
     {
         if (stamp.Visibility == Visibility.Visible)
@@ -89,6 +105,7 @@ internal sealed class SkyPhotoViewport : ImageViewport
     protected override void OnDisplayScaleChanged(double scale)
     {
         guide.DisplayScale = scale;
+        coverageGuide.StrokeThickness = 2 / scale;
         if (stamp.Visibility == Visibility.Visible) PositionStamp();
     }
 
