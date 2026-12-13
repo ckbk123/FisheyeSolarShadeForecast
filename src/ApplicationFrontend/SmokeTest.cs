@@ -467,6 +467,8 @@ public static class SmokeTest
         AppData.Write(Path.Combine(output, "manual-coverage-result.json"), new { Passed = true, Original = original,
             Adjusted = adjusted, SavedAndReopened = true, AppliedToProjection = true, OpticalGeometryUnchanged = true,
             AutomaticResultRestored = true, baseline.Run.BeforeEnergy, baseline.Run.AfterEnergy });
+        await window.InputsSettled;
+        await Until(() => Find<Button>(window, b => Equals(b.Content, "Edit mask")).IsEnabled, 30);
         void Set(string id, double value) => Find<TextBox>(dialog, b => AutomationId(b) == id).Text =
             value.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
         static string AutomationId(DependencyObject value) => System.Windows.Automation.AutomationProperties.GetAutomationId(value);
