@@ -410,7 +410,8 @@ public static class SmokeTest
         finally { dialog.Close(); }
         using var comparison = new AppServices(Path.Combine(output, "edge-check"));
         var rows = new List<object>();
-        var dialogProfile = SolarShade.Camera.CameraProfileFiles.Load(study.Settings.ProfilePath).Calibration;
+        var dialogProfile = SkyPhotoFieldOfView.Load(study.Settings, study.Mask!.Result.Width, study.Mask.Result.Height)
+            .EffectiveCalibration ?? throw new InvalidOperationException("The bundled profile could not be loaded for the edge check.");
         foreach (double full in new[] { 152d, 270d })
         {
             var result = await comparison.Evaluate(study.Settings with { ApparentFullFovDegrees = full },
