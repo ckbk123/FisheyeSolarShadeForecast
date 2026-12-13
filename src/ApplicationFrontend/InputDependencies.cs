@@ -54,8 +54,6 @@ public sealed class InputDependencies
         EditedMetadata = SourceIdentity.Read(variantFolder.Length == 0 ? "" : Path.Combine(variantFolder, "variant.json"), previous?.EditedMetadata, refresh);
         var variant = variantFolder.Length == 0 ? null : AppData.Read<MaskVariant>(Path.Combine(variantFolder, "variant.json"));
         MaskAncestor = SourceIdentity.Read(variant == null ? "" : ManualMaskStore.SourcePngPath(Image.Content, variant), previous?.MaskAncestor, refresh);
-        // Imported masks carry their own measured photo disk, independently of the AI controls.
-        string? importedGeometry = variant?.IsImported == true ? AppData.Key(variant.BaseMask.Disk) : null;
         var keys = new Dictionary<ArtifactGroup, string>();
         keys[ArtifactGroup.Mask] = AppData.Key(new { Image, s.Model, s.Resolution, s.CenteredDisk, s.SelectedMaskId, EditedMask, EditedMetadata, MaskAncestor });
         if (s.NoMaskSelected) keys[ArtifactGroup.Mask] = AppData.Key(new { Empty = true, Image });
@@ -65,9 +63,7 @@ public sealed class InputDependencies
         else
             keys[ArtifactGroup.Profile] = AppData.Key(new { Measured = keys[ArtifactGroup.Profile],
                 Mask = keys[ArtifactGroup.Mask], Threshold = SolarShade.SkyPhotoMasking.MaskEdgeProbe.ProposalBlackPercent });
-        keys[ArtifactGroup.Orientation] = AppData.Key(new { Image, s.CenteredDisk, importedGeometry, Profile = keys[ArtifactGroup.Profile], s.BottomAzimuth, s.CameraTilt, s.CameraRoll });
-        if (s.ManualCoverageDisk != null)
-            keys[ArtifactGroup.Orientation] = AppData.Key(new { Camera = keys[ArtifactGroup.Orientation], s.ManualCoverageDisk });
+        keys[ArtifactGroup.Orientation] = AppData.Key(new { Image, Profile = keys[ArtifactGroup.Profile], s.BottomAzimuth, s.CameraTilt, s.CameraRoll });
         // Date/site changes do not change the contents of an imported source workbook.
         bool services = WeatherSourceSelection.UsesServices(s);
         keys[ArtifactGroup.Irradiance] = !services
@@ -99,10 +95,8 @@ public sealed class InputDependencies
     public static ArtifactGroup ForField(string field, UserSettings settings) => field switch
     {
         "SkyImage" => ArtifactGroup.Profile | ArtifactGroup.Mask | PoseChain,
-        "Model" or "Resolution" or "SelectedMaskId" => WithDependents(ArtifactGroup.Mask, settings),
-        "CenteredDisk" => WithDependents(ArtifactGroup.Mask, settings) | PoseChain,
+        "Model" or "Resolution" or "CenteredDisk" or "SelectedMaskId" => WithDependents(ArtifactGroup.Mask, settings),
         nameof(UserSettings.ApparentFullFovDegrees) => ArtifactGroup.Profile | PoseChain,
-        nameof(UserSettings.ManualCoverageDisk) => PoseChain,
         "ProfilePath" or "CoverageAngle" => ArtifactGroup.Profile | PoseChain,
         "BottomAzimuth" or "CameraTilt" or "CameraRoll" or nameof(UserSettings.PhoneInclination)
             or nameof(UserSettings.PhoneTopHeading) or nameof(UserSettings.PhoneFacingAzimuth) or nameof(UserSettings.FlatImageTopBearing) => PoseChain,

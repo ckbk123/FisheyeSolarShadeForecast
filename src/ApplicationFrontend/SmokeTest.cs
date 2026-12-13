@@ -285,7 +285,6 @@ public static class SmokeTest
                     Capture(window, Path.Combine(output, "timezone-fixed.png"));
                     AppData.Write(Path.Combine(output, "timezone-result.json"), new { Passed = true, InitialSystemZone = first.Settings.Zone, Changes = changes, ManualOverridePreserved = true, FixedOffsetSupported = true });
                 }
-                if (startsExample) await VerifyManualCoverageDisk(window, output);
                 var modelHashes = new Dictionary<string, string>();
                 foreach (var resource in Assembly.GetExecutingAssembly().GetManifestResourceNames().Where(n => n.StartsWith("Models.")))
                 { using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(resource)!; modelHashes[resource] = Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant(); }
@@ -411,6 +410,8 @@ public static class SmokeTest
         finally { dialog.Close(); }
         using var comparison = new AppServices(Path.Combine(output, "edge-check"));
         var rows = new List<object>();
+        var dialogProfile = SkyPhotoFieldOfView.Load(study.Settings, study.Mask!.Result.Width, study.Mask.Result.Height)
+            .EffectiveCalibration ?? throw new InvalidOperationException("The bundled profile could not be loaded for the edge check.");
         foreach (double full in new[] { 152d, 270d })
         {
             var result = await comparison.Evaluate(study.Settings with { ApparentFullFovDegrees = full },
@@ -420,7 +421,12 @@ public static class SmokeTest
                 Math.Abs(study.Run.BeforeEnergy - result.Run.BeforeEnergy) > 1e-8 ||
                 result.Run.AfterEnergy is not double shaded || !double.IsFinite(shaded) || shaded < 0 || shaded > result.Run.BeforeEnergy)
                 throw new InvalidOperationException($"The shipped study did not use the {full}° edge consistently.");
-            rows.Add(new { FullFovDegrees = full, result.Run.BeforeEnergy, result.Run.AfterEnergy, result.Run.SkyCoverage });
+            var optics = result.Cardinals!.Projection;
+            var expectedRadius = SkyPhotoFieldOfView.RadiusForApparentFov(dialogProfile, full);
+            if (optics.ImageDisk.CenterX != optics.PrincipalPointX || optics.ImageDisk.CenterY != optics.PrincipalPointY ||
+                Math.Abs(optics.ImageDisk.RadiusPixels - expectedRadius) > 1e-8)
+                throw new InvalidOperationException("The sky grid diverged from the calibrated study edge.");
+            rows.Add(new { FullFovDegrees = full, OpticalRadius = expectedRadius, result.Run.BeforeEnergy, result.Run.AfterEnergy, result.Run.SkyCoverage });
         }
         AppData.Write(Path.Combine(output, "refined-edge-result.json"), new { Rows = study.Run.Rows.Count,
             Proposal = proposed, study.Run.BeforeEnergy, study.Run.AfterEnergy, Refined = rows });
@@ -428,59 +434,6 @@ public static class SmokeTest
             throw new InvalidOperationException("Cancelling the edge editor changed the accepted study.");
     }
 
-    private static async Task VerifyManualCoverageDisk(MainWindow window, string output)
-    {
-        var baseline = window.Completed!;
-        var original = baseline.Cardinals!.Projection.ImageDisk;
-        var adjusted = original with { CenterX = original.CenterX + 7, RadiusPixels = original.RadiusPixels * .98 };
-        var dialog = await Open();
-        var preview = Find<SkyPhotoViewport>(dialog, _ => true);
-        var optical = preview.EdgeOutline!.Bounds;
-        Set("CoverageDiskCenterX", adjusted.CenterX);
-        Set("CoverageDiskCenterY", adjusted.CenterY);
-        Set("CoverageDiskRadius", adjusted.RadiusPixels);
-        if (preview.EdgeOutline.Bounds != optical || preview.CoverageOutline == null ||
-            Math.Abs(preview.CoverageOutline.Bounds.Width - 2 * adjusted.RadiusPixels) > 1e-8)
-            throw new InvalidOperationException("Photo-disk preview changed the optical guide or missed the adjusted disk.");
-        Capture(dialog, Path.Combine(output, "manual-coverage-disk.png"));
-        Find<Button>(dialog, b => AutomationId(b) == "SaveRefinedEdge").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        await window.InputsSettled;
-        var saved = AppData.ReadSettings()!;
-        if (saved.ManualCoverageDisk != adjusted || saved.CoverageDiskPhotoSha256 != baseline.Mask!.PhotoSha256 || window.ExportEnabledForTest)
-            throw new InvalidOperationException("The manual photo disk was not persisted or did not require Update results.");
-        window.Calculate(); await Until(() => window.Completed != baseline, 60);
-        var applied = window.Completed!;
-        var optics = applied.Cardinals!.Projection;
-        if (optics.ImageDisk != adjusted || optics.PrincipalPointX != baseline.Cardinals.Projection.PrincipalPointX ||
-            optics.PrincipalPointY != baseline.Cardinals.Projection.PrincipalPointY ||
-            optics.MaximumIncidentAngleDegrees != baseline.Cardinals.Projection.MaximumIncidentAngleDegrees)
-            throw new InvalidOperationException("The shipped application did not apply photo coverage independently of optics.");
-        dialog = await Open();
-        if (Find<TextBox>(dialog, b => AutomationId(b) == "CoverageDiskCenterX").Text != adjusted.CenterX.ToString("G", System.Globalization.CultureInfo.CurrentCulture))
-            throw new InvalidOperationException("Reopening Refine edge lost the saved photo disk.");
-        Find<Button>(dialog, b => AutomationId(b) == "UseAutomaticCoverageDisk").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Find<Button>(dialog, b => AutomationId(b) == "SaveRefinedEdge").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        await window.InputsSettled;
-        window.Calculate(); await Until(() => window.Completed != applied, 60);
-        if (AppData.ReadSettings()!.ManualCoverageDisk != null || window.Completed!.Cardinals!.Projection.ImageDisk != original ||
-            window.Completed.Run.AfterEnergy != baseline.Run.AfterEnergy)
-            throw new InvalidOperationException("Use automatic disk did not restore the original study result.");
-        AppData.Write(Path.Combine(output, "manual-coverage-result.json"), new { Passed = true, Original = original,
-            Adjusted = adjusted, SavedAndReopened = true, AppliedToProjection = true, OpticalGeometryUnchanged = true,
-            AutomaticResultRestored = true, baseline.Run.BeforeEnergy, baseline.Run.AfterEnergy });
-        await window.InputsSettled;
-        await Until(() => Find<Button>(window, b => Equals(b.Content, "Edit mask")).IsEnabled, 30);
-        void Set(string id, double value) => Find<TextBox>(dialog, b => AutomationId(b) == id).Text =
-            value.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
-        static string AutomationId(DependencyObject value) => System.Windows.Automation.AutomationProperties.GetAutomationId(value);
-        async Task<MaskEdgeWindow> Open()
-        {
-            Find<Button>(window, b => AutomationId(b) == "RefineMaskEdge").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            var opened = window.OwnedWindows.OfType<MaskEdgeWindow>().Single();
-            await Until(() => opened.IsLoaded, 10); await opened.Analysis;
-            return opened;
-        }
-    }
     private static async Task VerifyPv(MainWindow window, string output)
     {
         if (!window.Workspaces.Select("pv")) throw new InvalidOperationException("Completed irradiance did not unlock PV Autonomy.");

@@ -11,7 +11,7 @@ using System.Windows.Shapes;
 namespace SolarShade.MaskEditor;
 
 public sealed record MaskEditorRequest(byte[] OrientedPhotoPng, byte[] OpeningMaskPng,
-    double DiskX, double DiskY, double DiskRadius, string SuggestedName,
+    string SuggestedName,
     Func<byte[], string, bool> Save)
 {
     public Geometry? EdgeOutline { get; init; }
@@ -49,7 +49,7 @@ public sealed class MaskEditorWindow : Window
         var opening = new byte[checked(width * height)];
         var gray = new FormatConvertedBitmap(openingBitmap, PixelFormats.Gray8, null, 0);
         gray.CopyPixels(opening, width, 0);
-        document = new(width, height, opening, request.DiskX, request.DiskY, request.DiskRadius);
+        document = new(width, height, opening);
         maskBitmap = new(width, height, 96, 96, PixelFormats.Gray8, null);
         maskImage = new() { Source = maskBitmap, Width = width, Height = height, Stretch = Stretch.None, Opacity = .55,
             IsHitTestVisible = false };
@@ -96,7 +96,7 @@ public sealed class MaskEditorWindow : Window
         top.Children.Add(Button("Redo", () => { document.Redo(); Redraw(); }));
         top.Children.Add(Button("Reset", () => { document.Reset(); Redraw(); }));
         bool hasFov = request.EdgeOutline != null;
-        var guide = new TextBlock { Text = hasFov ? request.FieldOfViewLabel : request.FieldOfViewLabel + " · dashed gray line: detected lens disk",
+        var guide = new TextBlock { Text = request.FieldOfViewLabel,
             ToolTip = request.FieldOfViewHelp, Margin = new(16, 0, 16, 7), TextWrapping = TextWrapping.Wrap,
             Foreground = hasFov ? new SolidColorBrush(Color.FromRgb(0x80, 0xee, 0xaa)) : Brushes.LightGray };
         System.Windows.Automation.AutomationProperties.SetAutomationId(guide, "MaskEditorFieldOfView");
@@ -125,12 +125,6 @@ public sealed class MaskEditorWindow : Window
         canvas.Children.Add(maskImage);
         fieldOfView.SetEdge(request.EdgeOutline);
         canvas.Children.Add(fieldOfView);
-        if (!hasFov)
-        {
-            var disk = new EllipseGeometry(new Point(request.DiskX + .5, request.DiskY + .5), request.DiskRadius, request.DiskRadius);
-            canvas.Children.Add(new System.Windows.Shapes.Path { Data = disk, Stroke = Brushes.LightGray, StrokeThickness = 2,
-                StrokeDashArray = [7, 5], IsHitTestVisible = false, Stretch = Stretch.None });
-        }
         scroll.Content = canvas;
         brushCursor = new Ellipse { Stroke = Brushes.Cyan, StrokeThickness = 1.5, Fill = Brushes.Transparent,
             IsHitTestVisible = false, Visibility = Visibility.Collapsed,

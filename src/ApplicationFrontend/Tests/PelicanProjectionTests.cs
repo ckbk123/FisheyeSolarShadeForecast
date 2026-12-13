@@ -4,9 +4,12 @@ using SolarShade.Core.Models;
 using SolarShade.Irradiance;
 using SolarShade.Shading;
 using SolarShade.SkyPhotoMasking;
+using SolarShade.Desktop;
+using System.Text.Json.Nodes;
 using Xunit;
 using Xunit.Abstractions;
 
+[Collection("Manual update UI")]
 public sealed class PelicanProjectionTests(ITestOutputHelper output)
 {
     private static readonly string Fixture = Path.Combine(AppContext.BaseDirectory, "Fixtures", "Pelican");
@@ -18,12 +21,12 @@ public sealed class PelicanProjectionTests(ITestOutputHelper output)
     private static readonly ImageDisk HistoricalDisk = new(1390.625, 1946.8750953674316, 1166.0416920979817);
 
     [Fact]
-    public void AnnualDaylightCoverageComparesDetectedAndHistoricalDisksWithTheTracedRim()
+    public void OpticalFieldRecoversAllDaylightComparedWithHistoricalAndTracedControls()
     {
         var mask = SkyMaskImporter.Import(Path.Combine(Fixture, "site.jpg"), Path.Combine(Fixture, "mask_FOV_180.png"));
         var fit = CameraProfileFiles.Load(Path.Combine(Fixture, "camera-profile.json"), mask.Width, mask.Height);
         var calibration = CalibrationRadialMap.WithApparentFullFov(fit.Calibration, 180);
-        var disk = new ImageDisk(mask.Disk.CenterX, mask.Disk.CenterY, mask.Disk.Radius);
+        var disk = ImageDisk.FromFieldOfView(calibration);
         var current = new CalibratedSkyProjection(calibration, Pose, disk);
         var historical = new CalibratedSkyProjection(calibration, Pose, HistoricalDisk);
         var traced = new CalibratedSkyProjection(calibration, Pose, TracedRim);
@@ -34,7 +37,7 @@ public sealed class PelicanProjectionTests(ITestOutputHelper output)
             "Geometry only", "UTC", "Hour starting at the timestamp");
         var timeline = Solar.PrepareIntervals(data, 60);
         int daylight = 0;
-        (int East, int West) detectedLoss = default, historicalLoss = default, tracedLoss = default;
+        (int East, int West) opticalLoss = default, historicalLoss = default, tracedLoss = default;
         foreach (var interval in timeline.Intervals)
         foreach (var sample in interval.Samples)
         {
@@ -42,22 +45,77 @@ public sealed class PelicanProjectionTests(ITestOutputHelper output)
             daylight++;
             var ray = Direction.FromAngles(sample.AzimuthDegrees, sample.ApparentZenithDegrees);
             bool east = sample.AzimuthDegrees < 180;
-            CountMiss(current, ray, east, ref detectedLoss);
+            CountMiss(current, ray, east, ref opticalLoss);
             CountMiss(historical, ray, east, ref historicalLoss);
             CountMiss(traced, ray, east, ref tracedLoss);
         }
 
-        output.WriteLine($"Daylight minutes {daylight}. Excluded (east, west): detected {detectedLoss}, " +
-            $"historical {historicalLoss}, traced {tracedLoss}. Detected center ({disk.CenterX:F2}, {disk.CenterY:F2}), radius {disk.RadiusPixels:F2} px.");
+        output.WriteLine($"Daylight minutes {daylight}. Excluded (east, west): optical {opticalLoss}, " +
+            $"historical {historicalLoss}, traced {tracedLoss}. Optical center ({disk.CenterX:F2}, {disk.CenterY:F2}), radius {disk.RadiusPixels:F2} px.");
         Assert.Equal(266481, daylight);
         Assert.Equal((0, 0), tracedLoss);
         Assert.Equal((0, 14505), historicalLoss);
-        Assert.Equal(0, detectedLoss.East);
-        Assert.InRange(detectedLoss.West, 0, historicalLoss.West);
-        // An oversized disk can recover every ray while including more housing. Bound its worst boundary error too.
-        double centerError = double.Hypot(disk.CenterX - TracedRim.CenterX, disk.CenterY - TracedRim.CenterY);
-        Assert.InRange(centerError + Math.Abs(disk.RadiusPixels - TracedRim.RadiusPixels), 0, 178);
+        Assert.Equal((0, 0), opticalLoss);
+        Assert.Equal(fit.Calibration.PrincipalPoint[0], disk.CenterX);
+        Assert.Equal(fit.Calibration.PrincipalPoint[1], disk.CenterY);
+        Assert.Equal(new CalibrationRadialMap(calibration).RadiusAt(Math.PI / 2), disk.RadiusPixels, 8);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DesktopDrawsTheFinalWesternMinutesWithDefaultAndLegacySettings(bool legacy) => ManualUpdateTests.Sta(async () =>
+    {
+        using var fixture = new ManualUpdateTests.Fixture();
+        var settings = fixture.Settings with
+        {
+            SkyImage = Path.Combine(Fixture, "site.jpg"), SkyFolder = Fixture,
+            ProfilePath = Path.Combine(Fixture, "camera-profile.json"),
+            PanelTilt = 0, CameraTilt = 0, CameraRoll = 0, BottomAzimuth = 180,
+            Latitude = 43.56211301102519, Longitude = 1.477605970001264, Elevation = 0,
+            Zone = "Romance Standard Time", Substeps = 60
+        };
+        // Synthetic weather isolates projection. On June 21 the old overlay stopped at 19:07 UTC.
+        File.WriteAllLines(settings.ImportPath, ["Timestamp,BHI,DHI",
+            "2023-06-21T19:00:00+00:00,0,100", "2023-06-21T20:00:00+00:00,0,0"]);
+        settings.SelectedMaskId = ManualMaskStore.Import(settings.SkyImage,
+            Path.Combine(Fixture, "sky-mask_no shad.png"), "Clear", centeredDisk: false).Id;
+        if (legacy) settings.SetRefinedEdge(180);
+        AppData.SaveSettings(settings);
+        string file = AppData.PathFor("settings.json");
+        if (legacy)
+        {
+            var json = JsonNode.Parse(File.ReadAllText(file))!.AsObject();
+            json["ManualCoverageDisk"] = JsonNode.Parse("""{"CenterX":1390.625,"CenterY":1946.875,"RadiusPixels":1166.04}""");
+            json["CoverageDiskPhotoSha256"] = AppData.FileKey(settings.SkyImage);
+            File.WriteAllText(file, json.ToJsonString());
+        }
+        using var service = new AppServices(fixture.Debug);
+        var window = new MainWindow(applicationServices: service, loadExampleOnFirstRun: false);
+        try
+        {
+            await window.InputsSettled;
+            window.Calculate();
+            await ManualUpdateTests.Until(() => !window.UpdatingForTest);
+            var result = Assert.IsType<Evaluation>(window.Completed);
+            var optics = result.Cardinals!.Projection;
+            Assert.Equal(legacy ? 180 : 183.4474646326695, 2 * optics.MaximumIncidentAngleDegrees, 6);
+            Assert.Equal(optics.PrincipalPointX, optics.ImageDisk.CenterX);
+            Assert.Equal(optics.PrincipalPointY, optics.ImageDisk.CenterY);
+            Assert.Equal(2, result.Run.Rows.Count);
+            var path = result.SunPath!;
+            Assert.Equal(0, path.UnprojectedSampleCount);
+            Assert.Equal(37, path.ProjectedSampleCount);
+            Assert.Equal(new DateTimeOffset(2023, 6, 21, 19, 36, 30, TimeSpan.Zero), path.Vertices.Last().Timestamp);
+            Assert.Equal(1, result.Run.SkyCoverage!.Value, 8);
+            Assert.Equal(100, result.Run.Rows[0].AfterDiffuse!.Value, 8);
+            output.WriteLine($"Full FOV {2 * optics.MaximumIncidentAngleDegrees:F3}, last point {path.Vertices.Last().Timestamp:O}, projected {path.ProjectedSampleCount}.");
+            AppData.SaveSettings(result.Settings);
+            Assert.DoesNotContain("ManualCoverageDisk", File.ReadAllText(file));
+            Assert.DoesNotContain("CoverageDiskPhotoSha256", File.ReadAllText(file));
+        }
+        finally { window.Close(); }
+    });
 
     private static void CountMiss(CalibratedSkyProjection projection, Direction ray, bool east, ref (int East, int West) loss)
     {
@@ -70,7 +128,8 @@ public sealed class PelicanProjectionTests(ITestOutputHelper output)
     public void JuneMeridianCrossesTheFittedAxisWithMorningOnTheLeft()
     {
         var fit = CameraProfileFiles.Load(Path.Combine(Fixture, "camera-profile.json"));
-        var projection = new CalibratedSkyProjection(CalibrationRadialMap.WithApparentFullFov(fit.Calibration, 180), Pose, TracedRim);
+        var calibration = CalibrationRadialMap.WithApparentFullFov(fit.Calibration, 180);
+        var projection = new CalibratedSkyProjection(calibration, Pose, ImageDisk.FromFieldOfView(calibration));
         var transit = new DateTimeOffset(2023, 6, 21, 11, 55, 50, TimeSpan.Zero).AddTicks(8053765);
         var rows = new[] { -4, 0, 4 }.Select(h => new IrradianceSample(transit.AddHours(h), 0, 0)).ToArray();
         var data = IrradianceDatasets.FromSamples(rows, TimeSpan.FromMinutes(1), TimestampLabel.Center,

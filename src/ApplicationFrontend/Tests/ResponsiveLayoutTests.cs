@@ -238,7 +238,7 @@ public sealed class ResponsiveLayoutTests
         var bitmap = BitmapSource.Create(32, 32, 96, 96, PixelFormats.Gray8, null, pixels, 32);
         var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bitmap));
         using var stream = new MemoryStream(); encoder.Save(stream); byte[] png = stream.ToArray();
-        var editor = new MaskEditorWindow(new(png, png, 16, 16, 15, "Review mask", (_, _) => true));
+        var editor = new MaskEditorWindow(new(png, png, "Review mask", (_, _) => true));
         try
         {
             var viewport = Assert.IsType<ScrollViewer>(editor.Content);

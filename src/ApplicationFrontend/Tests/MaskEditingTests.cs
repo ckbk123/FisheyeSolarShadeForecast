@@ -120,15 +120,43 @@ public sealed class MaskEditingTests
         Assert.Contains("full oriented image", File.ReadAllText(Path.Combine(stage, "mask-details.json")));
         var exported = SkyShadingModule.DecodeMask(exportedPng);
         Assert.Equal((byte)0, exported.Pixels[0]); Assert.Equal((byte)255, exported.Pixels[1]);
-        var disk = edge.BaseMask.Disk;
-        var direct = new PanelSkyScene(exported, CameraProfileFiles.Load(s.ProfilePath).Calibration,
-            EquipmentOrientation.ToCameraPose(s), new(disk.CenterX, disk.CenterY, disk.Radius));
+        var measured = CameraProfileFiles.Load(s.ProfilePath).Calibration;
+        var direct = new PanelSkyScene(exported, measured,
+            EquipmentOrientation.ToCameraPose(s), ImageDisk.FromFieldOfView(measured));
         var visibility = applicationScene!.Disk(nearRim, normal);
         Assert.InRange(visibility.Visible, 0.01, 0.99);
         Assert.Equal(direct.Disk(nearRim, normal), visibility);
         Assert.Equal(new FluxVisibility(0, 0), applicationScene.Disk(beyondRim, normal));
         await Evaluate(edge, 160);
         Assert.Equal(1, applicationScene.Disk(beyondRim, normal).Known, 10);
+    });
+
+    [Fact]
+    public void OpticalExtensionDistinguishesClassifierPaddingFromAnImportedPixel() => Sta(async () =>
+    {
+        using var fixture = new Fixture();
+        var inputs = fixture.Settings with { ApparentFullFovDegrees = 180, CameraTilt = 0, CameraRoll = 0, BottomAzimuth = 180 };
+        PanelSkyScene? current = null;
+        using var service = new AppServices(fixture.Debug, (input, scene, ct) =>
+        { current = scene; return ShadingCorrectionModule.ApplyToPanel(input, scene, ct); });
+        // At 87 degrees the ray lands 106 px from the center, inside the image but beyond the 95 px AI crop.
+        var ray = Direction.FromAngles(180, 87);
+        var normal = new Direction(0, 0, 1);
+        service.ObserveInputs(inputs, refreshSources: true);
+        var ai = await service.Evaluate(inputs, false, _ => { }, null, CancellationToken.None);
+        Assert.Equal(new FluxVisibility(0, 0), current!.Disk(ray, normal));
+        string path = Path.Combine(fixture.Root, "all-white.png");
+        File.WriteAllBytes(path, ai.Mask!.Png);
+        var imported = ManualMaskStore.Import(inputs.SkyImage, path, "Same white pixels", centeredDisk: true);
+        var selected = inputs with { SelectedMaskId = imported.Id };
+        service.ObserveInputs(selected, refreshSources: true);
+        await service.Evaluate(selected, false, _ => { }, null, CancellationToken.None);
+        Assert.Equal(1, current!.Disk(ray, normal).Visible, 10);
+        Assert.Equal(1, current.Disk(ray, normal).Known, 10);
+        var narrower = selected with { ApparentFullFovDegrees = 160 };
+        service.ObserveInputs(narrower, refreshSources: true);
+        await service.Evaluate(narrower, false, _ => { }, null, CancellationToken.None);
+        Assert.Equal(new FluxVisibility(0, 0), current.Disk(ray, normal));
     });
 
     [Fact]

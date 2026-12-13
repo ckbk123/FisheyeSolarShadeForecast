@@ -169,9 +169,8 @@ public sealed class IrradianceDataExportTests
             Assert.Equal(0d, Number(twilight, 'B'));
             Assert.Equal(25.42, Number(twilight, 'C')!.Value, 8);
             Assert.Null(Cell(twilight, 'D'));
-            // A future footprint correction can restore the last fraction of a W/m² lost at the rim.
             double shaded = Number(twilight, 'F')!.Value;
-            Assert.InRange(shaded, 25.3415, 25.42 + 1e-9);
+            Assert.Equal(25.42, shaded, 8);
             Assert.Equal(shaded / 25.42, Number(twilight, 'E')!.Value, 8);
             Assert.Equal(24.33, Number(twilight, 'G'));
             Assert.Equal(0d, Number(twilight, 'H'));

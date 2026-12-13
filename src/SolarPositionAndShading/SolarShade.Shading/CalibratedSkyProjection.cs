@@ -13,6 +13,7 @@ public sealed class CalibratedSkyProjection
     private readonly double cx, cy, minZ;
     private readonly Direction ax, ay, az;
     private readonly ImageDisk disk;
+    private readonly bool diskCoversField;
 
     public int Width { get; }
     public int Height { get; }
@@ -56,6 +57,9 @@ public sealed class CalibratedSkyProjection
             throw new ArgumentException("A valid image coverage disk is required.");
         var maxAngle = calibration.MaximumIncidentAngleDegrees*Math.PI/180;
         MaximumIncidentAngleRadians = maxAngle;
+        // The angular test already includes the optical edge. Squaring its projected coordinates
+        // can round an exactly-on-edge ray just outside the same circle.
+        diskCoversField = disk.CenterX == cx && disk.CenterY == cy && disk.RadiusPixels >= radialMap.RadiusAt(maxAngle);
         minZ = Math.Cos(maxAngle);
         double polynomialLimit = LinearExtensionStartDegrees is double start ? start * Math.PI / 180 : maxAngle;
         // Conservative analytic Lipschitz bound over the measured polynomial segment.
@@ -115,7 +119,7 @@ public sealed class CalibratedSkyProjection
 
     private bool ContainsImagePixel(double x, double y) =>
         x >= 0 && x <= Width-1 && y >= 0 && y <= Height-1 &&
-        (x-disk.CenterX)*(x-disk.CenterX)+(y-disk.CenterY)*(y-disk.CenterY) <= disk.RadiusPixels*disk.RadiusPixels;
+        (diskCoversField || (x-disk.CenterX)*(x-disk.CenterX)+(y-disk.CenterY)*(y-disk.CenterY) <= disk.RadiusPixels*disk.RadiusPixels);
 
     internal bool ContainsCalibratedPixel(double x, double y) => ContainsImagePixel(x, y) &&
         double.Hypot(x - cx, y - cy) <= radialMap.RadiusAt(MaximumIncidentAngleRadians);

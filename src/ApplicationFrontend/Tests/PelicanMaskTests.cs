@@ -36,27 +36,26 @@ public sealed class PelicanMaskTests
         return TranspositionModule.ComputePrepared(solar.PrepareIntervals(dataset, 60), new(0, 180), model);
     }
 
-    private static (SkyMask Mask, ImageDisk Disk) Import(string filename)
+    private static SkyMask Import(string filename)
     {
         var imported = SkyMaskImporter.Import(Path.Combine(Inputs, "site.jpg"), Path.Combine(Inputs, filename));
-        return (SkyShadingModule.DecodeMask(imported.Png),
-            new ImageDisk(imported.Disk.CenterX, imported.Disk.CenterY, imported.Disk.Radius));
+        return SkyShadingModule.DecodeMask(imported.Png);
     }
 
-    private static PanelRun Shade(PreparedTranspositionResult weather, SkyMask mask, ImageDisk disk, double fullFov = 180)
+    private static PanelRun Shade(PreparedTranspositionResult weather, SkyMask mask, double fullFov = 180)
     {
         var measured = CameraProfileFiles.Load(Path.Combine(Inputs, "camera-profile.json")).Calibration;
         var usable = CalibrationRadialMap.WithApparentFullFov(measured, fullFov);
         var pose = CameraPose.FromImageBottom(180, 0, 0);
-        return ShadingCorrectionModule.ApplyToPanel(weather, new PanelSkyScene(mask, usable, pose, disk));
+        return ShadingCorrectionModule.ApplyToPanel(weather, new PanelSkyScene(mask, usable, pose, ImageDisk.FromFieldOfView(usable)));
     }
 
     [Fact]
     public void ComplementClosesAgainstWhiteWhileTheTwoSuppliedHalvesLeaveAGap()
     {
-        var (white, disk) = Import("sky-mask_no shad.png");
-        var (left, _) = Import("sky-mask_half_left.png");
-        var (right, _) = Import("sky-mask_demi droite_visible.png");
+        var white = Import("sky-mask_no shad.png");
+        var left = Import("sky-mask_half_left.png");
+        var right = Import("sky-mask_demi droite_visible.png");
         var complement = new SkyMask(white.Width, white.Height, new byte[white.Pixels.Length]);
         int missingWhitePixels = 0, overlappingPixels = 0;
         for (int i = 0; i < white.Pixels.Length; i++)
@@ -70,11 +69,11 @@ public sealed class PelicanMaskTests
         Assert.Equal(0, overlappingPixels);
 
         var weather = Prepare(DiffuseModel.HayDavies);
-        var clear = Shade(weather, white, disk);
-        var morning = Shade(weather, left, disk);
-        var afternoon = Shade(weather, right, disk);
-        var inverse = Shade(weather, complement, disk);
-        var black = Shade(weather, new SkyMask(white.Width, white.Height, new byte[white.Pixels.Length]), disk);
+        var clear = Shade(weather, white);
+        var morning = Shade(weather, left);
+        var afternoon = Shade(weather, right);
+        var inverse = Shade(weather, complement);
+        var black = Shade(weather, new SkyMask(white.Width, white.Height, new byte[white.Pixels.Length]));
 
         Assert.Equal(Weather.Length, clear.Rows.Count);
         for (int i = 0; i < Weather.Length; i++)
@@ -103,9 +102,9 @@ public sealed class PelicanMaskTests
         Assert.True(At(clear, 11).DirectTransmission!.Value - supplied > 0.25);
 
         // May 9 at 18 UTC is the sunset interval in Vincent's beam-factor screenshot.
-        // Keep today's 0.72644699 as a lower bound while allowing improved disk detection.
+        // A clear imported mask should admit the low western Sun through the optical field.
         var sunset = clear.Rows.Single(row => row.Start.Day == 9);
-        Assert.InRange(sunset.DirectTransmission!.Value, 0.7264469, 1.0 + 1e-9);
+        Assert.Equal(1, sunset.DirectTransmission!.Value, 8);
     }
 
     private static void CheckTransmission(double baseline, double? white, double? left, double? complement)
@@ -123,11 +122,11 @@ public sealed class PelicanMaskTests
     [Fact]
     public void OpeningAndLimitedFieldTransmitThreeQuartersOfIsotropicDiffuseWithDifferentUpperBounds()
     {
-        var (white, disk) = Import("sky-mask_no shad.png");
-        var (aperture, _) = Import("mask_FOV_120.png");
+        var white = Import("sky-mask_no shad.png");
+        var aperture = Import("mask_FOV_120.png");
         var weather = Prepare(DiffuseModel.Isotropic);
-        var opticalLimit = Shade(weather, white, disk, fullFov: 120);
-        var paintedOpening = Shade(weather, aperture, disk);
+        var opticalLimit = Shade(weather, white, fullFov: 120);
+        var paintedOpening = Shade(weather, aperture);
 
         // On a level receiver the projected area of a 60-degree zenith cap is sin²(60°).
         // The input PNG rasterizes the circle. Allow 0.001 in transmission for pixels and quadrature.
